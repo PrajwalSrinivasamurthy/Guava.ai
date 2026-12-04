@@ -47,6 +47,13 @@ class VectorIndex(Protocol):
     def search(self, vector: list[float], limit: int) -> list[str]: ...
 
 
+class ScoredVectorIndex(VectorIndex, Protocol):
+    """A VectorIndex that can also say how far each passage is from the vector. Used by the
+    evals to see how close the passages behind each answer were."""
+
+    def search_with_distances(self, vector: list[float], limit: int) -> list[tuple[str, float]]: ...
+
+
 class Retriever(Protocol):
     """Finds the passages most relevant to a question, best first."""
 
