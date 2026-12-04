@@ -64,6 +64,15 @@ def test_search_returns_the_closest_passage_first(index):
     assert index.search([0.1, 0.9, 0], 1) == ["y-axis"]
 
 
+def test_search_with_distances_gives_the_cosine_distance_closest_first(index):
+    index.replace_document("a.md", "f", ["x-axis", "y-axis"], [[1, 0, 0], [0, 1, 0]])
+
+    (first, near), (second, far) = index.search_with_distances([1, 0, 0], 2)
+
+    assert (first, second) == ("x-axis", "y-axis")
+    assert near == pytest.approx(0.0) and far == pytest.approx(1.0)
+
+
 def test_delete_documents_removes_only_those_documents(index):
     index.replace_document("a.md", "f", ["keep"], [[1, 0, 0]])
     index.replace_document("b.md", "f", ["drop"], [[0, 1, 0]])

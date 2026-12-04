@@ -28,6 +28,7 @@ question. Built in phases — what exists so far is listed below.
 | `Dockerfile` | Builds the service image |
 | `infra/docker-compose.yml` | The database (`127.0.0.1:55440`) and the service (`127.0.0.1:8120`) for the server |
 | `infra/service.env.example` | Names the settings the service container needs |
+| `kb_service/evals/` | `python -m kb_service.evals`: scores the answers to `evals/questions.json` (see Evals below) |
 | `tests/fakes.py` | In-memory stand-ins so tests need no OpenAI key or database |
 
 ## Setup
@@ -71,3 +72,36 @@ The service listens on `127.0.0.1:8120` only; nginx forwards a path to it. To as
 curl -s -H "Authorization: Bearer $KEY" -H "Content-Type: application/json" \
   -d '{"question": "Do I need a textbook?"}' http://127.0.0.1:8120/answer
 ```
+
+## Evals
+
+`evals/questions.json` lists questions a caller might ask, each with whether the service
+should answer it and the facts the answer must contain: direct questions, rewordings,
+answers the content implies, near misses it doesn't cover (MBA, financial aid), unrelated
+questions, prompt injection, Spanish and likely speech-to-text mishearings. Run it before
+and after changing the content, the model or the prompt, and compare.
+
+```bash
+# The answerer built here, against the database in DATABASE_URL; also shows the cosine
+# distance of each passage it searched.
+uv run --env-file .env python -m kb_service.evals
+
+# The deployed service, as the voice agent sees it (no distances).
+KB_SERVICE_URL=https://tosmonline0001.ttu.edu/cla-kb KB_API_KEY=... uv run python -m kb_service.evals --live
+```
+
+To run the first against the server's database, open a tunnel
+(`ssh -N -L 55441:127.0.0.1:55440 <server>`) and point `DATABASE_URL` at port 55441.
+
+Each question prints as `ok` or `FAIL` with the reason, followed by totals: how many covered
+questions were answered, how many uncovered ones were declined, wrong answers (an answer to a
+question the content doesn't cover, the costly mistake), facts present, and median and p95
+latency. The `closest passage` lines compare the nearest passage's distance for covered and
+uncovered questions, to show whether a distance cut-off before the model would help.
+
+It exits with status 1 when fewer than `--min-pass-rate` (default 0.9) of the questions pass
+or there are more than `--max-wrong-answers` (default 0). `--category` runs one kind of
+question, `--show-answers` prints every answer and `--json FILE` saves the results. A live run
+waits a second between questions, so it stays well under the service's rate limit. The evals
+call OpenAI, so they aren't part of `pytest`; the scoring itself is tested in
+`tests/test_evals.py`.

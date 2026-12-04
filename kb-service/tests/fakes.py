@@ -34,12 +34,15 @@ class InMemoryIndex:
             self.documents.pop(id_, None)
 
     def search(self, vector, limit) -> list[str]:
+        return [chunk for chunk, _ in self.search_with_distances(vector, limit)]
+
+    def search_with_distances(self, vector, limit) -> list[tuple[str, float]]:
         scored = [
-            (_cosine(vector, stored), chunk)
+            (chunk, 1.0 - _cosine(vector, stored))
             for _, chunks, vectors in self.documents.values()
             for chunk, stored in zip(chunks, vectors)
         ]
-        return [chunk for _, chunk in sorted(scored, key=lambda pair: pair[0], reverse=True)[:limit]]
+        return sorted(scored, key=lambda pair: pair[1])[:limit]
 
 
 class StaticSource:

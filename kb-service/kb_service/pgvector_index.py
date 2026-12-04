@@ -80,12 +80,17 @@ class PgVectorIndex:
             conn.execute(f"DELETE FROM {self._table} WHERE document_id = ANY(%s)", (document_ids,))
 
     def search(self, vector: list[float], limit: int) -> list[str]:
+        return [content for content, _ in self.search_with_distances(vector, limit)]
+
+    def search_with_distances(self, vector: list[float], limit: int) -> list[tuple[str, float]]:
+        """Like search, with each passage's cosine distance (0 is identical, 2 is opposite)."""
         with self._pool.connection() as conn:
             rows = conn.execute(
-                f"SELECT content FROM {self._table} ORDER BY embedding <=> %s::vector LIMIT %s",
+                f"SELECT content, embedding <=> %s::vector AS distance FROM {self._table} "
+                "ORDER BY distance LIMIT %s",
                 (_literal(vector), limit),
             ).fetchall()
-        return [content for (content,) in rows]
+        return [(content, float(distance)) for content, distance in rows]
 
 
 def _literal(vector: list[float]) -> str:
