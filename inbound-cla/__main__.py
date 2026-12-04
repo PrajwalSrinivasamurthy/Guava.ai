@@ -251,9 +251,13 @@ def _answer_from_kb(question: str) -> str:
         answer = kb.ask(question)
     except kb_client.KbUnavailable as error:
         logger.warning("Knowledge service unavailable: %s", error)
-        return settings.KB_FALLBACK_MESSAGE
+        return _fallback_message()
     logger.info("Knowledge service answered found=%s", answer.found)
-    return answer.text if answer.found else settings.KB_FALLBACK_MESSAGE
+    return answer.text if answer.found else _fallback_message()
+
+
+def _fallback_message() -> str:
+    return settings.KB_FALLBACK_MESSAGE if is_open() else settings.KB_FALLBACK_MESSAGE_AFTER_HOURS
 
 
 @agent.on_session_end

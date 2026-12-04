@@ -214,6 +214,20 @@ def test_the_fallback_message_offers_the_support_center_and_more_questions(app):
 
 
 @pytest.mark.parametrize("failing", [False, True])
+def test_after_hours_the_fallback_offers_a_voicemail_not_a_transfer(app, kb, failing):
+    app.settings.FORCE_HOURS = "after"
+    if failing:
+        kb.error = KbUnavailable("Timeout")
+    else:
+        kb.answer = KbAnswer(found=False)
+
+    message = app.on_question(MockCall(), "Unrelated?")
+
+    assert message == app.settings.KB_FALLBACK_MESSAGE_AFTER_HOURS
+    assert "voicemail" in message and "transfer" not in message
+
+
+@pytest.mark.parametrize("failing", [False, True])
 def test_the_question_text_is_never_logged(app, kb, caplog, failing):
     if failing:
         kb.error = KbUnavailable("Timeout")

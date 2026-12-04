@@ -70,10 +70,15 @@ KB_API_KEY = os.environ.get("KB_API_KEY", "")
 KB_ENABLED = os.environ.get("KB_ENABLED", "true").lower() != "false"
 KB_TIMEOUT_SECONDS = float(os.environ.get("KB_TIMEOUT_SECONDS", "8"))
 
-# Said when the knowledge service has no answer or can't be reached.
+# Said when the knowledge service has no answer or can't be reached. After hours nobody can
+# take a transfer, so the second version offers a voicemail instead.
 KB_FALLBACK_MESSAGE = (
     "I'm sorry, I don't have an answer for that. I can transfer you to our support "
     "center, or you can ask me something else."
+)
+KB_FALLBACK_MESSAGE_AFTER_HOURS = (
+    "I'm sorry, I don't have an answer for that. You can leave a voicemail for our team, "
+    "or you can ask me something else."
 )
 
 # FAQ content for on_question / DocumentQA, loaded via config_sheet.py.
