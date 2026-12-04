@@ -171,6 +171,13 @@ def test_an_unrecognized_outcome_falls_back_to_the_support_center(app, kb):
     assert _commands(call, "TransferCommand")[-1].to_number == app.settings.LIVE_NUMBER
 
 
+def test_a_missing_outcome_is_logged_as_a_warning(app, kb, caplog):
+    with caplog.at_level(logging.WARNING):
+        app.on_assist_complete(MockCall())
+
+    assert "without an outcome" in caplog.text
+
+
 def test_a_missing_support_center_number_hangs_up_instead_of_transferring(app, kb, monkeypatch):
     empty = {attr: "" for attr in app.live_config._NUMBER_MAPPING}
     monkeypatch.setattr(app.live_config, "_current", app.live_config.LiveConfig(document_qa=None, numbers=empty))

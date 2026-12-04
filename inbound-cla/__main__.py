@@ -189,6 +189,10 @@ def on_assist_complete(call: guava.Call):
     elif outcome == assist.DONE:
         call.hangup(final_instructions=f"Thank them for calling {settings.ORGANIZATION_NAME} and say goodbye.")
     else:
+        # A task completed without a recorded choice goes to a person rather than ending the
+        # call; the warning shows how often that happens.
+        if not outcome:
+            logger.warning("Assist task completed without an outcome (session: %s); transferring.", call.id)
         _transfer(call, outcome)
 
 
