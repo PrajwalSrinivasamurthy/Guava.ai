@@ -32,7 +32,9 @@ class Settings:
     chunk_overlap: int = 150
     retrieval_limit: int = 4
     answer_max_tokens: int = 200
-    openai_timeout_seconds: float = 8.0
+    # The agent waits 8 s for an answer, so each OpenAI call gets 3 s and its one retry still
+    # has a chance to finish in time.
+    openai_timeout_seconds: float = 3.0
     warm_interval_seconds: float = 30.0
     organization_name: str = "Career Learning Academy"
     max_question_chars: int = 500

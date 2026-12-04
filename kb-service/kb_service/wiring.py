@@ -21,8 +21,12 @@ from kb_service.warmup import KeepWarm
 # and a TLS handshake) while the caller waits.
 _KEEPALIVE_SECONDS = 300.0
 
+# Nobody is waiting while documents are ingested, and a batch of 64 passages takes longer to
+# embed than one question, so ingest gets more time than answering does.
+_INGEST_TIMEOUT_SECONDS = 30.0
 
-def build_openai_client(settings: Settings, max_retries: int) -> Any:
+
+def build_openai_client(settings: Settings, max_retries: int, timeout: float | None = None) -> Any:
     # The openai package bundles its own copy of httpx, so use its public client and limits
     # types rather than importing httpx, which the service image doesn't install.
     from openai import DEFAULT_CONNECTION_LIMITS, DefaultHttpxClient, OpenAI
@@ -33,7 +37,7 @@ def build_openai_client(settings: Settings, max_retries: int) -> Any:
     http_client = DefaultHttpxClient(limits=limits)
     return OpenAI(
         api_key=settings.openai_api_key,
-        timeout=settings.openai_timeout_seconds,
+        timeout=timeout or settings.openai_timeout_seconds,
         max_retries=max_retries,
         http_client=http_client,
     )
@@ -45,7 +49,7 @@ def build_warmup(client: Any, settings: Settings) -> KeepWarm:
 
 
 def build_embedder(settings: Settings, client: Any = None) -> OpenAIEmbedder:
-    client = client or build_openai_client(settings, max_retries=2)
+    client = client or build_openai_client(settings, max_retries=2, timeout=_INGEST_TIMEOUT_SECONDS)
     return OpenAIEmbedder(client, settings.embedding_model, settings.embedding_dimensions)
 
 

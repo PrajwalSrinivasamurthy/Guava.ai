@@ -14,3 +14,11 @@ def test_the_openai_client_holds_idle_connections_open(monkeypatch):
     client = wiring.build_openai_client(_SETTINGS, max_retries=1)
 
     assert client._client._transport._pool._keepalive_expiry == 300.0
+
+
+def test_answering_gives_each_openai_call_three_seconds():
+    assert wiring.build_openai_client(_SETTINGS, max_retries=1).timeout == 3.0
+
+
+def test_ingest_gives_openai_more_time_than_answering():
+    assert wiring.build_embedder(_SETTINGS)._client.timeout == 30.0
