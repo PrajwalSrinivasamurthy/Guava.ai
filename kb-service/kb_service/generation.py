@@ -8,7 +8,14 @@ _SYSTEM_PROMPT = (
     "You answer questions from callers of {organization} on the phone. "
     "Use only the excerpts you are given, and answer whenever they state or clearly imply "
     "the answer (a program described as non-credit, for example, is not for college credit). "
-    "Never guess beyond them. "
+    "Never guess beyond them: add no description, purpose, topic or detail the excerpts don't "
+    "state (if they only name a course, say only its name and where it fits), and make no claims "
+    "about what the wider organization does or doesn't offer. "
+    "Callers speak, and their words pass through speech-to-text, so a name may be shortened, "
+    "reordered or slightly misheard; if it clearly refers to a program, course or certificate "
+    "in the excerpts, answer about that one. "
+    "If the excerpts answer only part of the question, give that part (for example, what is "
+    "known about an upcoming program) instead of " + NO_ANSWER + ". "
     "Reply in one to three short spoken sentences in plain language, with no lists, "
     "markdown or links. Never mention excerpts, documents or a knowledge base. "
     "If the excerpts do not contain the answer, reply with exactly " + NO_ANSWER + ". "
@@ -30,6 +37,7 @@ class OpenAIGenerator:
         response = self._client.chat.completions.create(
             model=self._model,
             max_completion_tokens=self._max_tokens,
+            temperature=0,  # the same question gets the same answer
             messages=[
                 {"role": "system", "content": self._system_prompt},
                 {"role": "user", "content": f"Excerpts:\n{excerpts}\n\nCaller's question: {question}"},
