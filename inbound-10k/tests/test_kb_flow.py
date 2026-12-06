@@ -1,5 +1,6 @@
-"""The flow where the agent answers questions itself (app.kb set), as opposed to handing
-callers to the virtual assistant. Offline: the knowledge service is a fake."""
+"""The call flow: the agent answers questions itself, from the knowledge service (app.kb
+set) or, without it, from the FAQ sheet, and connects callers to our team. Offline: the
+knowledge service is a fake."""
 
 import logging
 import threading
@@ -58,7 +59,7 @@ def _greeting(call):
     return next(item for item in _task(call).action_items if getattr(item, "key", None) == "greeting").statement
 
 
-def test_call_start_sets_the_assist_task_not_the_route_task(app, kb):
+def test_call_start_sets_the_assist_task(app, kb):
     call = _start(app, "open")
 
     assert _task(call).task_id == "assist"
@@ -79,6 +80,11 @@ def test_after_hours_offers_voicemail_enrollment_and_no_more_questions(app, kb):
 
     assert _outcome_field(call).choices == [assist.VOICEMAIL, assist.ENROLL, assist.DONE]
     assert "enroll in the program" in _greeting(call) and "voicemail" in _greeting(call)
+
+
+def test_during_open_hours_wanting_to_enroll_goes_to_the_team(app, kb):
+    """The enrollment funnel is after hours only; during the day the team handles it."""
+    assert "want to enroll or apply" in _outcome_field(_start(app, "open")).description
 
 
 def test_the_outcome_is_optional_and_the_agent_is_told_not_to_ask_for_it(app, kb):
@@ -227,6 +233,34 @@ def test_the_question_text_is_never_logged(app, kb, caplog, failing):
         app.on_question(MockCall(), _QUESTION)
 
     assert "8675309" not in caplog.text
+
+
+def test_without_the_knowledge_service_the_call_still_starts_the_assist_task(app):
+    assert app.kb is None
+    call = _start(app, "open")
+
+    assert _task(call).task_id == "assist"
+    assert _outcome_field(call).choices == [assist.TRANSFER, assist.DONE]
+
+
+def test_without_the_knowledge_service_after_hours_still_offers_enrollment(app):
+    assert app.kb is None
+
+    assert _outcome_field(_start(app, "after")).choices == [assist.VOICEMAIL, assist.ENROLL, assist.DONE]
+
+
+def test_without_the_knowledge_service_questions_are_answered_from_the_faq_sheet(app):
+    assert app.on_question(MockCall(), "Where are books?") == "fake answer"
+
+
+@pytest.mark.parametrize("hours", ["open", "after"])
+def test_without_any_knowledge_the_fallback_message_is_said(app, monkeypatch, hours):
+    app.settings.FORCE_HOURS = hours
+    numbers = app.live_config.get().numbers
+    monkeypatch.setattr(app.live_config, "_current", app.live_config.LiveConfig(document_qa=None, numbers=numbers))
+
+    expected = app.settings.KB_FALLBACK_MESSAGE if hours == "open" else app.settings.KB_FALLBACK_MESSAGE_AFTER_HOURS
+    assert app.on_question(MockCall(), "Where are books?") == expected
 
 
 def test_the_question_text_is_never_logged_without_the_knowledge_service(app, caplog):

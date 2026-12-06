@@ -1,5 +1,6 @@
-"""Wording and fields for the flow where the agent answers questions itself (see
-settings.KB_SERVICE_URL), extracted from __main__.py so the call flow reads without noise."""
+"""Wording and fields for the call flow, where the agent answers questions itself, connects
+callers to our team and, after hours, offers the enrollment funnel; extracted from
+__main__.py so the call flow reads without noise."""
 
 import guava
 
@@ -41,8 +42,9 @@ def outcome_field(open_now: bool) -> guava.Field:
                 "Never ask the caller for this. They may ask any number of questions: answer "
                 "each one and let them lead, without asking whether they have more questions "
                 f"afterwards. Record '{TRANSFER}' only when they ask to speak with a person, "
-                f"the team or a representative. Record '{DONE}' only when they say they are "
-                "finished, such as 'that's all' or 'goodbye'. Don't offer these as a menu."
+                "the team or a representative, or want to enroll or apply, which the team "
+                f"handles; tell them you'll connect them. Record '{DONE}' only when they say "
+                "they are finished, such as 'that's all' or 'goodbye'. Don't offer these as a menu."
             ),
         )
 

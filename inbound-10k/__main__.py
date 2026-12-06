@@ -17,7 +17,7 @@ import settings
 
 # Builds the first FAQ + phone-number snapshot (cache-only — never blocks startup on
 # a Sheets outage) BEFORE destinations.py builds its routing table below, so it has
-# settings.LIVE_NUMBER / settings.ELEVENLABS_NUMBER applied on the first read too.
+# settings.LIVE_NUMBER applied on the first read too.
 # live_config.start_poller() (below, in __main__) re-runs this every
 # settings.CONFIG_POLL_SECONDS so later sheet edits show up without a redeploy.
 live_config.init()
@@ -37,8 +37,8 @@ privacy.install()
 if os.environ.get("GUAVA_LOCAL_API_KEY") and not os.environ.get("GUAVA_API_KEY"):
     os.environ["GUAVA_API_KEY"] = os.environ["GUAVA_LOCAL_API_KEY"]
 
-# Present when the knowledge service is configured: the agent then answers questions
-# itself instead of handing callers to the virtual assistant.
+# Present when the knowledge service is configured. Without it, questions are answered
+# from the FAQ sheet (live_config's DocumentQA) instead.
 kb = (
     kb_client.KbClient(settings.KB_SERVICE_URL, settings.KB_API_KEY, settings.KB_TIMEOUT_SECONDS)
     if settings.KB_ENABLED and settings.KB_SERVICE_URL and settings.KB_API_KEY
@@ -53,10 +53,6 @@ agent = guava.Agent(
         "(DFW / Fort Worth / El Paso). Answer callers' questions about it, connect them to "
         "our team when they ask for a person, and capture their enrollment interest when a "
         "live team member isn't available."
-        if kb is not None else
-        "You are the phone agent for Texas Tech's 10K Degree Completion Program "
-        "(DFW / Fort Worth / El Paso). Help callers reach the right place, or capture "
-        "their enrollment interest when a live team member isn't available."
     ),
     voice=settings.AGENT_VOICE,
     pronunciations=settings.PRONUNCIATIONS,
@@ -77,73 +73,7 @@ def on_call_start(call: guava.Call):
     if kb is not None:
         # Open the connection to the knowledge service while the greeting plays.
         threading.Thread(target=kb.warm, name="kb-warm", daemon=True).start()
-        _start_assist_task(call)
-        return
-
-    open_now = is_open()
-
-    greeting = (
-        f"Thank you for calling {settings.ORGANIZATION_NAME}! My name is "
-        f"{settings.AGENT_NAME}, your virtual assistant. Please note that this "
-        "call may be recorded."
-    )
-
-    if open_now:
-        next_step_field = guava.Field(
-            key="next_step",
-            field_type="multiple_choice",
-            choices=["Be connected to our virtual assistant", "Be transferred to a queue to talk to a person"],
-            description=(
-                "Ask whether they'd like to be connected to our virtual assistant "
-                "or transferred to a queue to talk to a person. If they ask to be "
-                "'transferred' but name the virtual assistant, Ava, the AI, or the "
-                "bot, that still means the virtual assistant choice — only pick the "
-                "queue/person choice when they want a human with no such mention."
-            ),
-        )
-    else:
-        # Scripted (not model-phrased) so the three options are always spoken verbatim —
-        # a generative Field description left this to the model's discretion, and it would
-        # sometimes ask an open "how can I help?" without ever stating the choices. Folded
-        # into the single greeting Say rather than a second back-to-back Say item — the
-        # checklist should never have two consecutive Say items.
-        holiday = holiday_name()
-        if holiday:
-            greeting += (
-                f" Our offices are currently closed in observance of {holiday}. If you "
-                "have any questions, I can connect you with our virtual assistant, help "
-                "you enroll in the program, or take a voicemail for the team."
-            )
-        else:
-            greeting += (
-                " Our offices are currently closed — representatives will be available "
-                "during business hours. If you have any questions, I can connect you "
-                "with our virtual assistant, help you enroll in the program, or take a "
-                "voicemail for the team."
-            )
-        next_step_field = guava.Field(
-            key="next_step",
-            field_type="multiple_choice",
-            choices=["General information", "Enroll in the program", "Leave a voicemail"],
-            description=(
-                "Ask what they'd like to do. If they ask to be transferred to (or "
-                "just to talk to) the virtual assistant, Ava, the AI, or the bot, "
-                "that's 'General information'."
-            ),
-        )
-
-    checklist = [
-        guava.Say(greeting, key="greeting"),
-        next_step_field,
-        "This task is now complete once you know what they need.",
-    ]
-
-    call.set_task(
-        "route",
-        objective="Figure out what the caller needs, then hand off accordingly.",
-        checklist=checklist,
-        completion_criteria="Complete once next_step is known.",
-    )
+    _start_assist_task(call)
 
 
 def _start_assist_task(call: guava.Call):
@@ -164,18 +94,6 @@ def _start_assist_task(call: guava.Call):
         ],
         completion_criteria="Complete once the caller has said they want a person, want to enroll, or are finished.",
     )
-
-
-@agent.on_task_complete("route")
-def on_route_complete(call: guava.Call):
-    next_step = call.get_field("next_step")
-    logger.info("Route choice (session: %s): %r", call.id, next_step)
-
-    if next_step == "Enroll in the program":
-        _start_enrollment(call)
-        return
-
-    _transfer(call, next_step)
 
 
 @agent.on_task_complete("assist")
@@ -356,10 +274,7 @@ def on_question(call: guava.Call, question: str) -> str:
     document_qa = live_config.get().document_qa
     if document_qa is not None:
         return document_qa.ask(question)
-    return (
-        "I'm not able to answer that right now — my knowledge base didn't load. "
-        f"I can still connect you to the right team at {settings.ORGANIZATION_NAME}."
-    )
+    return _fallback_message()
 
 
 def _answer_from_kb(question: str) -> str:
@@ -379,7 +294,7 @@ def _fallback_message() -> str:
 @agent.on_session_end
 def on_session_end(call: guava.Call, event: BotSessionEnded):
     transferred = event.termination_reason == "bot-transfer"
-    choice = call.get_field("next_step") or call.get_field("outcome")
+    choice = call.get_field("outcome")
     dest = destinations.resolve(live_config.get().numbers, choice) if transferred else None
 
     result = {
@@ -389,7 +304,6 @@ def on_session_end(call: guava.Call, event: BotSessionEnded):
         "dnc": event.dnc,
         "transfer_number": dest.number if dest else None,
         "transfer_destination": dest.grace_outcome if dest else None,
-        "next_step": call.get_field("next_step"),
         "outcome": call.get_field("outcome"),
         "enrollment_interested": call.get_field("enrollment_interested"),
         "first_name": call.get_field("first_name"),
@@ -408,9 +322,9 @@ def on_session_end(call: guava.Call, event: BotSessionEnded):
     print(json.dumps(result, indent=2, default=str))
 
     logger.info(
-        "Session complete (session: %s) — next_step=%r enrollment_interested=%r termination=%s "
+        "Session complete (session: %s) — outcome=%r enrollment_interested=%r termination=%s "
         "transfer_destination=%r",
-        call.id, result["next_step"], result["enrollment_interested"], event.termination_reason,
+        call.id, result["outcome"], result["enrollment_interested"], event.termination_reason,
         result["transfer_destination"],
     )
 

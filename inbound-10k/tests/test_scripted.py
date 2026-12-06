@@ -2,16 +2,17 @@
 Tier 2 — `agent.test()`: real Dialog Engine, scripted caller turns.
 
 10K's routing is a plain dict lookup (destinations.py) — already proven offline in
-test_destinations.py. What's left for the engine to prove: does a real spoken choice
-actually classify into the right next_step, and does the after-hours enrollment funnel
+test_destinations.py. What's left for the engine to prove: does a real spoken request
+actually classify into the right outcome, and does the after-hours enrollment funnel
 (10 fields, always a hangup) actually complete over the wire without ever transferring.
 
 Assertions are deterministic spies, never `executed_actions`.
 
-The "route" task's completion_criteria is just "Complete once next_step is known" —
-no confirmation turn before transferring. Traced against the source playbook: none
-of Ava/live-agent/voicemail are gated behind an "anything else?" prompt there either —
-that prompt exists only in the enrollment hang-up flow ("Any Thing Else", reached from
+The "assist" task completes as soon as the caller asks for a person, a voicemail or to
+enroll, with no confirmation turn before transferring, so a single scripted turn is
+enough for each of these. Traced against the source playbook: neither the live-agent nor
+the voicemail exit is gated behind an "anything else?" prompt there either — that prompt
+exists only in the enrollment hang-up flow ("Any Thing Else", reached from
 "ThankYouForCalling"), and even the "live agent" page's "Do you mind holding?" is asked
 on an `is_exit_page: true` page, so the transfer fires regardless of the answer.
 
@@ -36,20 +37,6 @@ pytestmark = requires_live
 
 # ── Open-hours routing ──────────────────────────────────────────────────────────
 
-def test_open_hours_virtual_assistant_request_reaches_ava(app, record, monkeypatch):
-    app.settings.FORCE_HOURS = "open"
-    resolved = spy(monkeypatch, app.destinations, "resolve")
-
-    with app.agent.test() as session:
-        session.wait_for_turn()
-        session.say("I'd like to be connected to the virtual assistant, please.")
-        session.wait_for_end()
-
-    r = record(session, "open_hours_virtual_assistant")
-    assert r["termination_reason"] != "bot-failure"
-    assert resolved and resolved[-1]["result"].number == app.settings.ELEVENLABS_NUMBER
-
-
 def test_open_hours_talk_to_a_live_agent_reaches_the_live_queue(app, record, monkeypatch):
     app.settings.FORCE_HOURS = "open"
     resolved = spy(monkeypatch, app.destinations, "resolve")
@@ -64,21 +51,7 @@ def test_open_hours_talk_to_a_live_agent_reaches_the_live_queue(app, record, mon
     assert resolved and resolved[-1]["result"].number == app.settings.LIVE_NUMBER
 
 
-# ── After-hours non-enrollment routing ──────────────────────────────────────────
-
-def test_after_hours_general_information_reaches_ava(app, record, monkeypatch):
-    app.settings.FORCE_HOURS = "after"
-    resolved = spy(monkeypatch, app.destinations, "resolve")
-
-    with app.agent.test() as session:
-        session.wait_for_turn()
-        session.say("I just have a general question, not looking to enroll.")
-        session.wait_for_end()
-
-    r = record(session, "after_hours_general_information")
-    assert r["termination_reason"] != "bot-failure"
-    assert resolved and resolved[-1]["result"].number == app.settings.ELEVENLABS_NUMBER
-
+# ── After-hours voicemail ───────────────────────────────────────────────────────
 
 def test_after_hours_leave_a_voicemail_reaches_the_live_queue(app, record, monkeypatch):
     app.settings.FORCE_HOURS = "after"
