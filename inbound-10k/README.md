@@ -8,6 +8,16 @@ callback, never a transfer), or a voicemail. Matches legacy Grace's single combi
 "10K (DFW & El Paso) + EL" playbook (day and after-hours logic live in one file there,
 unlike Online/Grad/K12).
 
+## Knowledge service
+
+With `KB_SERVICE_URL` and `KB_API_KEY` set (see `.env.example`), the agent answers callers'
+questions itself through `kb-service`, from its own knowledge base, and no longer offers the
+virtual assistant (Ava). Callers can ask any number of questions, ask for a person (transfer
+to our team), or finish. If the service has no answer or can't be reached within
+`KB_TIMEOUT_SECONDS`, the caller hears `settings.KB_FALLBACK_MESSAGE`
+(`KB_FALLBACK_MESSAGE_AFTER_HOURS` after hours, which offers a voicemail instead of a
+transfer). Without those settings, or with `KB_ENABLED=false`, the agent behaves as before.
+
 ## Setup
 
 ```bash
