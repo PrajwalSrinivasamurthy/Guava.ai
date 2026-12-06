@@ -55,7 +55,29 @@ uv run --env-file .env python -m kb_service.ingest path/to/documents
 
 Safe to repeat: unchanged documents are skipped and not re-embedded, changed ones are
 replaced, and documents no longer in the folder are removed. An empty folder is refused
-unless `--allow-empty` is passed, so a wrong path can't wipe the index.
+unless `--allow-empty` is passed, so a wrong path can't wipe the index. With several
+knowledge bases configured, name the one to sync with `--kb grad`.
+
+## Several knowledge bases
+
+One service can answer for several agents, each from its own knowledge base. The API key a
+caller presents decides which one answers, so an agent can only read its own. Each knowledge
+base has its own table, organization name (used in the answering prompt) and rate limit.
+
+```bash
+KB_NAMES=cla,grad
+KB_CLA_ORGANIZATION=Career Learning Academy
+KB_CLA_TABLE=kb_chunks              # optional, default kb_<name>
+KB_CLA_KEY_HASHES=<sha256>,<sha256>
+KB_GRAD_ORGANIZATION=Texas Tech Graduate School
+KB_GRAD_KEY_HASHES=<sha256>
+```
+
+Without `KB_NAMES` the service has one knowledge base, set by `ORGANIZATION_NAME`,
+`KB_API_KEY_HASHES` and the `kb_chunks` table, as before. To move an existing setup over,
+keep its data and key by naming it with `KB_<NAME>_TABLE=kb_chunks` and its current hashes.
+Make a key for a knowledge base with `python -m kb_service.keys --key-file F --kb grad`,
+which prints the line to add.
 
 ## Running the service
 
