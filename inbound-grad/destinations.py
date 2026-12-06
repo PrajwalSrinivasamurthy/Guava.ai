@@ -13,19 +13,24 @@ from dataclasses import dataclass
 class Destination:
     grace_outcome: str  # Grace's own outcome_name, for traceability
     number: str
-    label: str  # spoken/log-facing label
+    label: str  # log-facing label
+    spoken: str  # how the agent names the destination aloud while transferring
 
 
 def _routes(numbers: dict[str, str]) -> dict[str, Destination]:
     return {
         "Be connected to our virtual assistant": Destination(
-            "End - Route to Grad ElevenLabs", numbers["ELEVENLABS_NUMBER"], "Graduate ElevenLabs (Ava)"
+            "End - Route to Grad ElevenLabs", numbers["ELEVENLABS_NUMBER"], "Graduate ElevenLabs (Ava)",
+            "our virtual assistant",
         ),
         "Be transferred to a queue to talk to a person": Destination(
-            "End - Route to Grad", numbers["LIVE_NUMBER"], "Graduate live queue"
+            "End - Route to Grad", numbers["LIVE_NUMBER"], "Graduate live queue", "our team"
+        ),
+        "Transfer to a person": Destination(
+            "End - Route to Grad", numbers["LIVE_NUMBER"], "Graduate live queue", "our team"
         ),
         "Leave a voicemail": Destination(
-            "End - Route to TTU Online Grad (voicemail)", numbers["LIVE_NUMBER"], "Graduate live queue"
+            "End - Route to TTU Online Grad (voicemail)", numbers["LIVE_NUMBER"], "Graduate live queue", "our team"
         ),
     }
 
@@ -37,7 +42,7 @@ def fallback(numbers: dict[str, str]) -> Destination:
     Grace's own default_route behavior for this playbook family: if nothing else matches,
     default to the live-transfer number."""
     return Destination(
-        "End - Route to Grad (fallback)", numbers["LIVE_NUMBER"], "Graduate live queue"
+        "End - Route to Grad (fallback)", numbers["LIVE_NUMBER"], "Graduate live queue", "our team"
     )
 
 
