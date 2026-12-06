@@ -2,6 +2,7 @@ import json
 import logging
 import os
 import sys
+import threading
 import time
 from datetime import datetime
 
@@ -21,21 +22,38 @@ import settings
 # settings.CONFIG_POLL_SECONDS so later sheet edits show up without a redeploy.
 live_config.init()
 
+import assist
 import destinations
+import kb_client
 import power_automate
+import privacy
 from utils import holiday_name, is_open
 
 logger = logging.getLogger("texas_tech.inbound_10k")
+privacy.install()
 
 # .env/.env.example name this GUAVA_LOCAL_API_KEY; the SDK's Client (constructed below,
 # inside guava.Agent.__init__) only ever reads GUAVA_API_KEY — mirror it across first.
 if os.environ.get("GUAVA_LOCAL_API_KEY") and not os.environ.get("GUAVA_API_KEY"):
     os.environ["GUAVA_API_KEY"] = os.environ["GUAVA_LOCAL_API_KEY"]
 
+# Present when the knowledge service is configured: the agent then answers questions
+# itself instead of handing callers to the virtual assistant.
+kb = (
+    kb_client.KbClient(settings.KB_SERVICE_URL, settings.KB_API_KEY, settings.KB_TIMEOUT_SECONDS)
+    if settings.KB_ENABLED and settings.KB_SERVICE_URL and settings.KB_API_KEY
+    else None
+)
+
 agent = guava.Agent(
     name=settings.AGENT_NAME,
     organization=settings.ORGANIZATION_NAME,
     purpose=(
+        "You are the phone assistant for Texas Tech's 10K Degree Completion Program "
+        "(DFW / Fort Worth / El Paso). Answer callers' questions about it, connect them to "
+        "our team when they ask for a person, and capture their enrollment interest when a "
+        "live team member isn't available."
+        if kb is not None else
         "You are the phone agent for Texas Tech's 10K Degree Completion Program "
         "(DFW / Fort Worth / El Paso). Help callers reach the right place, or capture "
         "their enrollment interest when a live team member isn't available."
@@ -55,6 +73,12 @@ def on_call_start(call: guava.Call):
         "Lookups cover general 10K Degree Completion topics — enrollment, credits, "
         "format, and related questions.",
     )
+
+    if kb is not None:
+        # Open the connection to the knowledge service while the greeting plays.
+        threading.Thread(target=kb.warm, name="kb-warm", daemon=True).start()
+        _start_assist_task(call)
+        return
 
     open_now = is_open()
 
@@ -122,6 +146,26 @@ def on_call_start(call: guava.Call):
     )
 
 
+def _start_assist_task(call: guava.Call):
+    open_now = is_open()
+
+    call.set_task(
+        "assist",
+        objective=(
+            f"Answer the caller's questions about {settings.ORGANIZATION_NAME}. If they want "
+            "a person or to enroll, hand off; if they have no more questions, wrap up."
+        ),
+        checklist=[
+            guava.Say(assist.greeting(open_now, None if open_now else holiday_name()), key="greeting"),
+            assist.outcome_field(open_now),
+            "Keep answering questions. This task is complete only once the caller asks for a person, "
+            "wants to enroll, or says they're finished; don't ask whether they have more questions "
+            "after each answer.",
+        ],
+        completion_criteria="Complete once the caller has said they want a person, want to enroll, or are finished.",
+    )
+
+
 @agent.on_task_complete("route")
 def on_route_complete(call: guava.Call):
     next_step = call.get_field("next_step")
@@ -131,7 +175,36 @@ def on_route_complete(call: guava.Call):
         _start_enrollment(call)
         return
 
-    dest = destinations.resolve(live_config.get().numbers, next_step)
+    _transfer(call, next_step)
+
+
+@agent.on_task_complete("assist")
+def on_assist_complete(call: guava.Call):
+    outcome = call.get_field("outcome")
+    logger.info("Assist task complete (session: %s) outcome=%r", call.id, outcome)
+
+    if outcome == assist.ENROLL:
+        _start_enrollment(call)
+    elif outcome == assist.DONE:
+        call.hangup(final_instructions=f"Thank them for calling {settings.ORGANIZATION_NAME} and say goodbye.")
+    else:
+        # A task completed without a recorded choice goes to a person rather than ending the
+        # call; the warning shows how often that happens.
+        if not outcome:
+            logger.warning("Assist task completed without an outcome (session: %s); transferring.", call.id)
+        _transfer(call, outcome)
+
+
+def _transfer(call: guava.Call, choice: str | None):
+    dest = destinations.resolve(live_config.get().numbers, choice)
+    if not dest.number:
+        logger.warning("No number configured for %s (session: %s); not transferring.", dest.grace_outcome, call.id)
+        call.hangup(final_instructions=(
+            "Apologize that you can't connect them right now, let them know someone will "
+            "follow up, then say goodbye."
+        ))
+        return
+
     call.transfer(
         dest.number,
         instructions=(
@@ -277,7 +350,9 @@ def on_enroll_complete(call: guava.Call):
 
 @agent.on_question
 def on_question(call: guava.Call, question: str) -> str:
-    logger.info("Question received: %s", question)
+    if kb is not None:
+        return _answer_from_kb(question)
+
     document_qa = live_config.get().document_qa
     if document_qa is not None:
         return document_qa.ask(question)
@@ -287,10 +362,25 @@ def on_question(call: guava.Call, question: str) -> str:
     )
 
 
+def _answer_from_kb(question: str) -> str:
+    try:
+        answer = kb.ask(question)
+    except kb_client.KbUnavailable as error:
+        logger.warning("Knowledge service unavailable: %s", error)
+        return _fallback_message()
+    logger.info("Knowledge service answered found=%s", answer.found)
+    return answer.text if answer.found else _fallback_message()
+
+
+def _fallback_message() -> str:
+    return settings.KB_FALLBACK_MESSAGE if is_open() else settings.KB_FALLBACK_MESSAGE_AFTER_HOURS
+
+
 @agent.on_session_end
 def on_session_end(call: guava.Call, event: BotSessionEnded):
     transferred = event.termination_reason == "bot-transfer"
-    dest = destinations.resolve(live_config.get().numbers, call.get_field("next_step")) if transferred else None
+    choice = call.get_field("next_step") or call.get_field("outcome")
+    dest = destinations.resolve(live_config.get().numbers, choice) if transferred else None
 
     result = {
         "timestamp": datetime.now().isoformat(),
@@ -300,6 +390,7 @@ def on_session_end(call: guava.Call, event: BotSessionEnded):
         "transfer_number": dest.number if dest else None,
         "transfer_destination": dest.grace_outcome if dest else None,
         "next_step": call.get_field("next_step"),
+        "outcome": call.get_field("outcome"),
         "enrollment_interested": call.get_field("enrollment_interested"),
         "first_name": call.get_field("first_name"),
         "last_name": call.get_field("last_name"),
