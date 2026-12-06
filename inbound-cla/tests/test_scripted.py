@@ -2,18 +2,16 @@
 Tier 2 — `agent.test()`: real Dialog Engine, scripted caller turns.
 
 CLA's routing is a plain dict lookup (destinations.py) — already proven offline in
-test_destinations.py. What's left for the engine to prove: does a real spoken choice
-actually classify into the right continue_with, and does the after-hours "text me the
-link" choice actually send the SMS and hang up without ever transferring, over the wire.
+test_destinations.py. What's left for the engine to prove: does a real spoken request
+actually classify into the right outcome, and does the after-hours "text me the link"
+choice actually send the SMS and hang up without ever transferring, over the wire.
 
 Assertions are deterministic spies, never `executed_actions`. The SMS chokepoint is
 patched directly on `app.sms.send_link` — the autouse `_no_real_sms` fixture only
 guards `guava.Client`, which this patch bypasses entirely.
 
-The "route" task's completion_criteria is just "Complete once continue_with is known" —
-no confirmation turn before transferring or sending the text. None of
-Ava/live-queue/voicemail/text-message are gated behind an "anything else?" prompt —
-every choice links straight to its exit page, so a single turn is enough.
+The "assist" task completes as soon as the caller asks for a person, a voicemail or a
+text, so a single scripted turn is enough for each of these.
 
 "Never transfers" is asserted by spying `guava.Call.transfer` directly, NOT
 `agent_testing.transfers_of` on a captured live Call. `_command_queue` is a real
@@ -81,36 +79,3 @@ def test_after_hours_voicemail_request_reaches_the_live_queue(app, record, monke
     assert r["termination_reason"] != "bot-failure"
     assert resolved and resolved[-1]["result"].number == app.settings.LIVE_NUMBER
 
-
-def test_open_hours_virtual_assistant_request_reaches_ava(app, record, monkeypatch):
-    app.settings.FORCE_HOURS = "open"
-    resolved = spy(monkeypatch, app.destinations, "resolve")
-
-    with app.agent.test() as session:
-        session.wait_for_turn()
-        session.say("Connect me to the virtual assistant.")
-        session.wait_for_end()
-
-    r = record(session, "open_hours_virtual_assistant")
-    assert r["termination_reason"] != "bot-failure"
-    assert resolved and resolved[-1]["result"].number == app.settings.ELEVENLABS_NUMBER
-
-
-def test_after_hours_questions_request_reaches_ava(app, record, monkeypatch):
-    """After hours offers the same 'Be connected to our virtual assistant' choice as
-    daytime (see __main__.py's continue_field), just alongside voicemail/text-message
-    instead of the live queue. An unspecific line like 'I just have a question' isn't
-    enough on its own — the agent correctly asks what the question is / which of the
-    3 AH options they want instead of guessing, so a scripted single-turn session times
-    out. Ask for the virtual assistant directly, same as the daytime test above."""
-    app.settings.FORCE_HOURS = "after"
-    resolved = spy(monkeypatch, app.destinations, "resolve")
-
-    with app.agent.test() as session:
-        session.wait_for_turn()
-        session.say("Connect me to the virtual assistant.")
-        session.wait_for_end()
-
-    r = record(session, "after_hours_questions")
-    assert r["termination_reason"] != "bot-failure"
-    assert resolved and resolved[-1]["result"].number == app.settings.ELEVENLABS_NUMBER

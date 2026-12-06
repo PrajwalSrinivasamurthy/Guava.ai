@@ -19,13 +19,6 @@ class Destination:
 
 def _routes(numbers: dict[str, str]) -> dict[str, Destination]:
     return {
-        "Be connected to our virtual assistant": Destination(
-            "End - Route to CLA ElevenLabs", numbers["ELEVENLABS_NUMBER"], "CLA ElevenLabs (Ava)",
-            "our virtual assistant",
-        ),
-        "Be transferred to a queue to talk to a person": Destination(
-            "End - Route to CLA", numbers["LIVE_NUMBER"], "CLA live queue", "our support center"
-        ),
         "Transfer to a person": Destination(
             "End - Route to CLA", numbers["LIVE_NUMBER"], "CLA live queue", "our support center"
         ),
@@ -36,16 +29,18 @@ def _routes(numbers: dict[str, str]) -> dict[str, Destination]:
 
 
 def fallback(numbers: dict[str, str]) -> Destination:
-    """continue_with didn't match any known choice — e.g. garbled speech-to-text or an
-    unexpected value the model returned outside the field's fixed choices. Default to the
-    live queue (a human) rather than raising or guessing at the caller's intent."""
+    """The outcome didn't match any known choice, or was missing — e.g. garbled
+    speech-to-text or an unexpected value the model returned outside the field's fixed
+    choices. Default to the live queue (a human) rather than raising or guessing at the
+    caller's intent."""
     return Destination(
         "End - Route to CLA (fallback)", numbers["LIVE_NUMBER"], "CLA live queue", "our support center"
     )
 
 
-def resolve(numbers: dict[str, str], continue_with: str | None) -> Destination:
-    """Returns the Destination for the caller's continue_with answer, falling back to the
-    live queue for anything unrecognized rather than returning None (the "Receive a text
-    message" choice never reaches here — __main__.py handles it before calling resolve())."""
-    return _routes(numbers).get(continue_with, fallback(numbers))
+def resolve(numbers: dict[str, str], outcome: str | None) -> Destination:
+    """Returns the Destination for the assist task's outcome, falling back to the live
+    queue for anything unrecognized rather than returning None (the "Receive a text
+    message" and "No more questions" outcomes never reach here — __main__.py handles them
+    before calling resolve())."""
+    return _routes(numbers).get(outcome, fallback(numbers))

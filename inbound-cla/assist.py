@@ -1,5 +1,6 @@
-"""Wording and fields for the flow where the agent answers questions itself (see
-settings.KB_SERVICE_URL), extracted from __main__.py so the call flow reads without noise."""
+"""Wording and fields for the call flow, where the agent answers questions itself and
+connects callers to our support center, extracted from __main__.py so the call flow reads
+without noise."""
 
 import guava
 
