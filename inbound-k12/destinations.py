@@ -13,14 +13,22 @@ from dataclasses import dataclass
 class Destination:
     grace_outcome: str  # Grace's own outcome_name, for traceability
     number: str
-    label: str  # spoken/log-facing label
+    label: str  # log-facing label
+    spoken: str  # how the agent names the destination aloud while transferring
 
 
 def _routes(numbers: dict[str, str]) -> dict[str, Destination]:
     return {
-        "Be connected to our virtual assistant": Destination("End - Route to K12 ElevenLabs", numbers["ELEVENLABS_NUMBER"], "K-12 ElevenLabs (Ava)"),
-        "Be transferred to a queue to talk to a person": Destination("End - Route to K12", numbers["LIVE_NUMBER"], "K-12 live queue"),
-        "Leave a voicemail": Destination("End - Route to TTU K12 (voicemail)", numbers["LIVE_NUMBER"], "K-12 live queue"),
+        "Be connected to our virtual assistant": Destination(
+            "End - Route to K12 ElevenLabs", numbers["ELEVENLABS_NUMBER"], "K-12 ElevenLabs (Ava)", "our virtual assistant"
+        ),
+        "Be transferred to a queue to talk to a person": Destination(
+            "End - Route to K12", numbers["LIVE_NUMBER"], "K-12 live queue", "our team"
+        ),
+        "Transfer to a person": Destination("End - Route to K12", numbers["LIVE_NUMBER"], "K-12 live queue", "our team"),
+        "Leave a voicemail": Destination(
+            "End - Route to TTU K12 (voicemail)", numbers["LIVE_NUMBER"], "K-12 live queue", "our team"
+        ),
     }
 
 
@@ -31,7 +39,7 @@ def fallback(numbers: dict[str, str]) -> Destination:
     Grace's own documented default_route for this AH bot: if nothing else matches,
     default to the live-transfer/voicemail number."""
     return Destination(
-        "End - Route to K12 (fallback)", numbers["LIVE_NUMBER"], "K-12 live queue"
+        "End - Route to K12 (fallback)", numbers["LIVE_NUMBER"], "K-12 live queue", "our team"
     )
 
 
