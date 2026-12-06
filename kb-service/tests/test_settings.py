@@ -60,11 +60,15 @@ def test_embedding_dimensions_default_and_limit():
         Settings.from_env({**_REQUIRED, "OPENAI_EMBEDDING_DIMENSIONS": "3072"})
 
 
-def test_api_key_hashes_are_optional_and_parsed_as_a_list():
+def test_without_kb_names_there_is_one_knowledge_base_set_up_as_before():
     one, two = "a" * 64, "B" * 64
 
-    assert Settings.from_env(_REQUIRED).api_key_hashes == ()
-    assert Settings.from_env({**_REQUIRED, "KB_API_KEY_HASHES": f" {one} , {two} "}).api_key_hashes == (one, "b" * 64)
+    base = Settings.from_env({**_REQUIRED, "KB_API_KEY_HASHES": f" {one} , {two} "}).knowledge_base()
+
+    assert (base.organization, base.table) == ("Career Learning Academy", "kb_chunks")
+    assert base.key_hashes == (one, "b" * 64)
+    assert Settings.from_env(_REQUIRED).knowledge_base().key_hashes == ()
+    assert Settings.from_env({**_REQUIRED, "ORGANIZATION_NAME": "Other"}).knowledge_base().organization == "Other"
 
 
 def test_a_malformed_api_key_hash_is_rejected_without_echoing_it():
@@ -75,10 +79,51 @@ def test_a_malformed_api_key_hash_is_rejected_without_echoing_it():
     assert "not-a-hash" not in str(error.value)
 
 
+_SEVERAL = {
+    **_REQUIRED,
+    "KB_NAMES": "cla, grad",
+    "KB_CLA_ORGANIZATION": "Career Learning Academy",
+    "KB_CLA_TABLE": "kb_chunks",
+    "KB_CLA_KEY_HASHES": "a" * 64,
+    "KB_GRAD_ORGANIZATION": "Texas Tech Graduate School",
+    "KB_GRAD_KEY_HASHES": "b" * 64,
+}
+
+
+def test_several_knowledge_bases_are_read_from_kb_names():
+    settings = Settings.from_env(_SEVERAL)
+    grad = settings.knowledge_base("grad")
+
+    assert [base.name for base in settings.knowledge_bases] == ["cla", "grad"]
+    assert settings.knowledge_base("cla").table == "kb_chunks"
+    assert (grad.organization, grad.table, grad.key_hashes) == ("Texas Tech Graduate School", "kb_grad", ("b" * 64,))
+
+
+def test_with_several_knowledge_bases_one_must_be_named():
+    settings = Settings.from_env(_SEVERAL)
+
+    with pytest.raises(ConfigError, match="name one"):
+        settings.knowledge_base()
+    with pytest.raises(ConfigError, match="no knowledge base named 'k12'"):
+        settings.knowledge_base("k12")
+
+
+@pytest.mark.parametrize("change, message", [
+    ({"KB_GRAD_ORGANIZATION": ""}, "KB_GRAD_ORGANIZATION is not set"),
+    ({"KB_GRAD_TABLE": "kb-grad; drop"}, "KB_GRAD_TABLE must be a plain table name"),
+    ({"KB_GRAD_TABLE": "kb_chunks"}, "share a table"),
+    ({"KB_GRAD_KEY_HASHES": "a" * 64}, "more than one knowledge base"),
+    ({"KB_NAMES": "cla, cla"}, "more than once"),
+    ({"KB_NAMES": "cla, grad-school"}, "letters, digits and underscores"),
+])
+def test_bad_knowledge_base_settings_are_reported(change, message):
+    with pytest.raises(ConfigError, match=message):
+        Settings.from_env({**_SEVERAL, **change})
+
+
 def test_service_defaults():
     settings = Settings.from_env(_REQUIRED)
 
-    assert settings.organization_name == "Career Learning Academy"
     assert (settings.max_question_chars, settings.rate_limit_per_minute) == (500, 60)
 
 

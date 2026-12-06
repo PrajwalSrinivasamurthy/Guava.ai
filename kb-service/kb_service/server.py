@@ -9,7 +9,7 @@ from contextlib import asynccontextmanager
 from fastapi import FastAPI
 
 from kb_service import wiring
-from kb_service.app import create_app
+from kb_service.app import Tenant, create_app
 from kb_service.auth import ApiKeyVerifier
 from kb_service.ratelimit import RateLimiter
 from kb_service.settings import ConfigError, Settings
@@ -18,8 +18,8 @@ from kb_service.settings import ConfigError, Settings
 def create() -> FastAPI:
     logging.basicConfig(level=logging.INFO, format="%(asctime)s %(levelname)s %(name)s: %(message)s")
     settings = Settings.from_env()
-    if not settings.api_key_hashes:
-        raise ConfigError("KB_API_KEY_HASHES is not set; the service would accept no requests")
+    if not any(base.key_hashes for base in settings.knowledge_bases):
+        raise ConfigError("no API key hashes are set; the service would accept no requests")
 
     pool = wiring.open_pool(settings)
     pool.open(wait=True, timeout=15)
@@ -33,10 +33,13 @@ def create() -> FastAPI:
         warm.stop()
         pool.close()
 
+    tenants = {
+        base.name: Tenant(wiring.build_answerer(pool, settings, base, client), RateLimiter(settings.rate_limit_per_minute))
+        for base in settings.knowledge_bases
+    }
     return create_app(
-        wiring.build_answerer(pool, settings, client),
-        ApiKeyVerifier(settings.api_key_hashes),
-        RateLimiter(settings.rate_limit_per_minute),
+        tenants,
+        ApiKeyVerifier({base.name: base.key_hashes for base in settings.knowledge_bases}),
         max_question_chars=settings.max_question_chars,
         lifespan=lifespan,
     )

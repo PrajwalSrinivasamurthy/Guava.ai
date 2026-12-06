@@ -13,7 +13,7 @@ from kb_service.embedding import OpenAIEmbedder
 from kb_service.generation import OpenAIGenerator
 from kb_service.pgvector_index import PgVectorIndex
 from kb_service.retrieval import IndexRetriever
-from kb_service.settings import Settings
+from kb_service.settings import KnowledgeBase, Settings
 from kb_service.warmup import KeepWarm
 
 # OpenAI's client closes idle connections after 5 seconds by default. Questions on a call
@@ -58,15 +58,17 @@ def open_pool(settings: Settings) -> ConnectionPool:
     return ConnectionPool(settings.database_url, min_size=1, max_size=4, open=False)
 
 
-def build_index(pool: ConnectionPool, settings: Settings) -> PgVectorIndex:
-    index = PgVectorIndex(pool)
+def build_index(pool: ConnectionPool, settings: Settings, knowledge_base: KnowledgeBase) -> PgVectorIndex:
+    index = PgVectorIndex(pool, knowledge_base.table)
     index.ensure_schema(settings.embedding_dimensions)
     return index
 
 
-def build_answerer(pool: ConnectionPool, settings: Settings, client: Any = None) -> RagAnswerer:
+def build_answerer(
+    pool: ConnectionPool, settings: Settings, knowledge_base: KnowledgeBase, client: Any = None
+) -> RagAnswerer:
     """A caller is waiting on the phone, so requests made while answering retry only once."""
     client = client or build_openai_client(settings, max_retries=1)
-    retriever = IndexRetriever(build_embedder(settings, client), build_index(pool, settings))
-    generator = OpenAIGenerator(client, settings.chat_model, settings.organization_name, settings.answer_max_tokens)
+    retriever = IndexRetriever(build_embedder(settings, client), build_index(pool, settings, knowledge_base))
+    generator = OpenAIGenerator(client, settings.chat_model, knowledge_base.organization, settings.answer_max_tokens)
     return RagAnswerer(retriever, generator, settings.retrieval_limit)
