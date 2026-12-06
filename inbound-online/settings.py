@@ -64,6 +64,25 @@ HOLIDAYS: dict[str, str] = {
 # when set (and only matters when the real clock/FORCE_HOURS says closed).
 FORCE_HOLIDAY_NAME = os.environ.get("FORCE_HOLIDAY_NAME", "")
 
+# Knowledge service (kb-service) that answers callers' questions. When the URL and key are
+# set and KB_ENABLED isn't "false", the agent answers questions itself and drops the
+# virtual-assistant (Ava) choices; otherwise it behaves as it did before the service existed.
+KB_SERVICE_URL = os.environ.get("KB_SERVICE_URL", "")
+KB_API_KEY = os.environ.get("KB_API_KEY", "")
+KB_ENABLED = os.environ.get("KB_ENABLED", "true").lower() != "false"
+KB_TIMEOUT_SECONDS = float(os.environ.get("KB_TIMEOUT_SECONDS", "8"))
+
+# Said when the knowledge service has no answer or can't be reached. After hours nobody can
+# take a transfer, so the second version offers a voicemail instead.
+KB_FALLBACK_MESSAGE = (
+    "I'm sorry, I don't have an answer for that. I can transfer you to the right team, "
+    "or you can ask me something else."
+)
+KB_FALLBACK_MESSAGE_AFTER_HOURS = (
+    "I'm sorry, I don't have an answer for that. You can leave a voicemail for our team, "
+    "or you can ask me something else."
+)
+
 # FAQ content for on_question / DocumentQA, loaded via config_sheet.py.
 # Empty by default — falls back to the committed config_cache.json seed (generated once
 # from texas_tech_online_kb.md's initial content). Set this once a real Sheet exists.
