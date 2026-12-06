@@ -124,3 +124,36 @@ to the live-transfer/voicemail number).
   are the TTU K12 live number and the ElevenLabs number.
 - Every outcome_name referenced in both playbooks' pages has a matching outlet/hangup node — no
   dangling/unreachable outcome names found.
+
+## Knowledge-service flow
+
+Used when `KB_SERVICE_URL` and `KB_API_KEY` are set and `KB_ENABLED` isn't `false`. The
+sections above describe the flow without it. The task is `assist` and its field is
+`outcome`.
+
+Open hours: greeting, then the caller asks any number of questions (answered by
+`kb-service`) until they pick one of two outcomes.
+
+| Outcome | Result | Destination |
+|---|---|---|
+| Transfer to a person (asked for a person, the team or a representative) | `End - Route to K12` | `LIVE_NUMBER` |
+| No more questions | goodbye, hang up | none |
+
+After hours: same, with these outcomes.
+
+| Outcome | Result | Destination |
+|---|---|---|
+| Leave a voicemail | `End - Route to TTU K12 (voicemail)` | `LIVE_NUMBER` |
+| Receive a text message | asks whether they're a current student, texts the service portal or the information form, hangs up | none |
+| No more questions | goodbye, hang up | none |
+
+The virtual assistant (`ELEVENLABS_NUMBER`) is not offered in this flow. A transfer is
+announced as "our team". An unrecognized outcome goes to `LIVE_NUMBER`, and a destination
+with no number configured ends the call with a follow-up message. An outcome that is missing
+when the task completes is logged as a warning and goes to `LIVE_NUMBER`.
+
+Questions: the service's answer is spoken when it has one. When it has none, or can't be
+reached in time, the agent says: "I'm sorry, I don't have an answer for that. I can
+transfer you to our team, or you can ask me something else." After hours it offers a
+voicemail instead of the transfer. Question text is never logged: the agent doesn't log it,
+and `privacy.py` redacts the line the Guava SDK writes.
