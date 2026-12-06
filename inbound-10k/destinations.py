@@ -21,6 +21,7 @@ class Destination:
 # transferred to a queue to talk to a person" (open) and "Leave a voicemail" (after hours) both
 # reach numbers["LIVE_NUMBER"] under two different Grace outcome names (daytime live transfer vs.
 # after-hours voicemail reuse of the same number). "Enroll in the program" never transfers.
+# "Transfer to a person" is the knowledge-service flow's outcome for the same live transfer.
 def _routes(numbers: dict[str, str]) -> dict[str, Destination]:
     return {
         "Be connected to our virtual assistant": Destination(
@@ -30,6 +31,7 @@ def _routes(numbers: dict[str, str]) -> dict[str, Destination]:
             "End - Route to 10K ElevenLabs", numbers["ELEVENLABS_NUMBER"], "our virtual assistant"
         ),
         "Be transferred to a queue to talk to a person": Destination("End - Transfer to Live Agent", numbers["LIVE_NUMBER"], None),
+        "Transfer to a person": Destination("End - Transfer to Live Agent", numbers["LIVE_NUMBER"], None),
         "Leave a voicemail": Destination("End - Route to TTU Online (voicemail)", numbers["LIVE_NUMBER"], None),
         "Enroll in the program": Destination("Enrollment lead capture (hangup, no transfer)", None, None),
     }
