@@ -6,6 +6,18 @@ between continuing with the virtual assistant or being transferred to a live tea
 member, then hands off accordingly — matching legacy Grace's "Initial Bot"/"AH bot"
 behavior.
 
+## Knowledge service
+
+With `KB_SERVICE_URL` and `KB_API_KEY` set (see `.env.example`), the agent answers callers'
+Texas Tech Online questions itself through `kb-service`, from the Online knowledge base, and
+no longer offers any program's virtual assistant (Ava). It still asks which program the
+caller needs. When they ask for a person (or their questions are about Graduate, K-12 or
+10K), it transfers them to that program's line, as the route flow does for a person; after
+hours a voicemail goes to the general support line. If the service has no answer or can't
+be reached within `KB_TIMEOUT_SECONDS`, the caller hears `settings.KB_FALLBACK_MESSAGE`
+(`KB_FALLBACK_MESSAGE_AFTER_HOURS` after hours). Without those settings, or with
+`KB_ENABLED=false`, the agent behaves as before.
+
 ## Setup
 
 ```bash

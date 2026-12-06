@@ -219,3 +219,26 @@ destinations exist in this playbook's routing_outcomes: Higher Ed Default, and t
   explicit choice in Daytime** (it does in AH) — a caller reaching this specific
   sub-page in Daytime and asking for K12/Grad falls to Higher Ed Default instead of
   the correct program, per the literal defined links.
+
+## Knowledge-service flow
+
+Used when `KB_SERVICE_URL` and `KB_API_KEY` are set and `KB_ENABLED` isn't `false`. The
+sections above describe the flow without it. The task is `assist`: it asks `program` and
+`online_service` as the route task does, and records `outcome`. Questions about Texas Tech
+Online are answered by `kb-service`; questions about Graduate, K-12 or 10K are handed to that
+program's team.
+
+| Outcome | When | Destination |
+|---|---|---|
+| Transfer to a person (open hours) | asked for a person, or asking about Graduate, K-12 or 10K | the program's line, as the route flow picks for a person (`GRAD_NUMBER`, `K12_NUMBER`, `TENK_NUMBER`, `SIGNATURE_PLUS_REP_NUMBER`, `FLEXIBLE_LEARNING_NUMBER`); `HIGHER_ED_DEFAULT_NUMBER` when the program isn't known |
+| Leave a voicemail (after hours) | wants to leave a message or speak with a person | `HIGHER_ED_DEFAULT_NUMBER` |
+| No more questions | says they're finished | goodbye, hang up |
+
+No ElevenLabs number is used in this flow. An outcome that is missing when the task completes
+is logged as a warning and treated as a person (open hours) or a voicemail (after hours).
+
+Questions: the service's answer is spoken when it has one. When it has none, or can't be
+reached in time, the agent says: "I'm sorry, I don't have an answer for that. I can
+transfer you to the right team, or you can ask me something else." After hours it offers a
+voicemail instead of the transfer. Question text is never logged: the agent doesn't log it,
+and `privacy.py` redacts the line the Guava SDK writes.
