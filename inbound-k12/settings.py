@@ -70,6 +70,25 @@ K12_RFI_FORM_URL = os.environ.get(
     "https://us7.list-manage.com/contact-form?u=243e95220468b6d24bb860f6c&form_id=8a94a01396b573f1f1490d940c1351cc",
 )
 
+# Knowledge service (kb-service) that answers callers' questions. When the URL and key are
+# set and KB_ENABLED isn't "false", the agent answers questions itself and drops the
+# virtual-assistant (Ava) choice; otherwise it behaves as it did before the service existed.
+KB_SERVICE_URL = os.environ.get("KB_SERVICE_URL", "")
+KB_API_KEY = os.environ.get("KB_API_KEY", "")
+KB_ENABLED = os.environ.get("KB_ENABLED", "true").lower() != "false"
+KB_TIMEOUT_SECONDS = float(os.environ.get("KB_TIMEOUT_SECONDS", "8"))
+
+# Said when the knowledge service has no answer or can't be reached. After hours nobody can
+# take a transfer, so the second version offers a voicemail instead.
+KB_FALLBACK_MESSAGE = (
+    "I'm sorry, I don't have an answer for that. I can transfer you to our team, "
+    "or you can ask me something else."
+)
+KB_FALLBACK_MESSAGE_AFTER_HOURS = (
+    "I'm sorry, I don't have an answer for that. You can leave a voicemail for our team, "
+    "or you can ask me something else."
+)
+
 # FAQ content for on_question / DocumentQA, loaded via config_sheet.py.
 # Empty by default — no committed seed exists yet since no content existed prior to a
 # real Sheet. Set this once one exists.

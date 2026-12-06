@@ -2,6 +2,7 @@ import json
 import logging
 import os
 import sys
+import threading
 import time
 from datetime import datetime
 
@@ -21,22 +22,37 @@ import settings
 # settings.CONFIG_POLL_SECONDS so later sheet edits show up without a redeploy.
 live_config.init()
 
+import assist
 import destinations
+import kb_client
+import privacy
 import sms
 import utils
 from utils import is_open
 
 logger = logging.getLogger("texas_tech.inbound_k12")
+privacy.install()
 
 # .env/.env.example name this GUAVA_LOCAL_API_KEY; the SDK's Client (constructed below,
 # inside guava.Agent.__init__) only ever reads GUAVA_API_KEY — mirror it across first.
 if os.environ.get("GUAVA_LOCAL_API_KEY") and not os.environ.get("GUAVA_API_KEY"):
     os.environ["GUAVA_API_KEY"] = os.environ["GUAVA_LOCAL_API_KEY"]
 
+# Present when the knowledge service is configured: the agent then answers questions
+# itself instead of handing callers to the virtual assistant.
+kb = (
+    kb_client.KbClient(settings.KB_SERVICE_URL, settings.KB_API_KEY, settings.KB_TIMEOUT_SECONDS)
+    if settings.KB_ENABLED and settings.KB_SERVICE_URL and settings.KB_API_KEY
+    else None
+)
+
 agent = guava.Agent(
     name=settings.AGENT_NAME,
     organization=settings.ORGANIZATION_NAME,
     purpose=(
+        f"You are the phone assistant for {settings.ORGANIZATION_NAME}. Answer callers' "
+        "questions about it, and connect them to our team when they ask for a person."
+        if kb is not None else
         f"You are the phone agent for {settings.ORGANIZATION_NAME}. Help callers "
         "reach the right place — either connect them to our virtual assistant or "
         "to a live team member."
@@ -56,6 +72,12 @@ def on_call_start(call: guava.Call):
         "Lookups cover general Texas Tech K-12 topics — the student portal, technical "
         "requirements, and related questions.",
     )
+
+    if kb is not None:
+        # Open the connection to the knowledge service while the greeting plays.
+        threading.Thread(target=kb.warm, name="kb-warm", daemon=True).start()
+        _start_assist_task(call)
+        return
 
     open_now = is_open()
 
@@ -127,6 +149,26 @@ def on_call_start(call: guava.Call):
     )
 
 
+def _start_assist_task(call: guava.Call):
+    open_now = is_open()
+    offer_text = bool(settings.K12_SERVICENOW_PORTAL_URL and settings.K12_RFI_FORM_URL)
+
+    call.set_task(
+        "assist",
+        objective=(
+            f"Answer the caller's questions about {settings.ORGANIZATION_NAME}. If they want "
+            "a person, hand off; if they have no more questions, wrap up."
+        ),
+        checklist=[
+            guava.Say(assist.greeting(open_now, None if open_now else utils.holiday_name(), offer_text), key="greeting"),
+            assist.outcome_field(open_now, offer_text),
+            "Keep answering questions. This task is complete only once the caller asks for a person "
+            "or says they're finished; don't ask whether they have more questions after each answer.",
+        ],
+        completion_criteria="Complete once the caller has said they want a person or are finished.",
+    )
+
+
 @agent.on_task_complete("route")
 def on_route_complete(call: guava.Call):
     continue_with = call.get_field("continue_with")
@@ -134,14 +176,43 @@ def on_route_complete(call: guava.Call):
         _start_text_message(call)
         return
 
-    dest = destinations.resolve(live_config.get().numbers, continue_with)
+    _transfer(call, continue_with)
+
+
+@agent.on_task_complete("assist")
+def on_assist_complete(call: guava.Call):
+    outcome = call.get_field("outcome")
+    logger.info("Assist task complete (session: %s) outcome=%r", call.id, outcome)
+
+    if outcome == assist.TEXT_MESSAGE:
+        _start_text_message(call)
+    elif outcome == assist.DONE:
+        call.hangup(final_instructions=f"Thank them for calling {settings.ORGANIZATION_NAME} and say goodbye.")
+    else:
+        # A task completed without a recorded choice goes to a person rather than ending the
+        # call; the warning shows how often that happens.
+        if not outcome:
+            logger.warning("Assist task completed without an outcome (session: %s); transferring.", call.id)
+        _transfer(call, outcome)
+
+
+def _transfer(call: guava.Call, choice: str | None):
+    dest = destinations.resolve(live_config.get().numbers, choice)
+    if not dest.number:
+        logger.warning("No number configured for %s (session: %s); not transferring.", dest.label, call.id)
+        call.hangup(final_instructions=(
+            "Apologize that you can't connect them right now, let them know someone will "
+            "follow up, then say goodbye."
+        ))
+        return
+
     logger.info(
-        "Routing call (session: %s) continue_with=%r -> %s (%s)",
-        call.id, continue_with, dest.number, dest.grace_outcome,
+        "Routing call (session: %s) choice=%r -> %s (%s)",
+        call.id, choice, dest.number, dest.grace_outcome,
     )
     call.transfer(
         dest.number,
-        instructions=f"Let the caller know you're connecting them to {settings.ORGANIZATION_NAME} now, then transfer.",
+        instructions=f"Let the caller know you're connecting them to {dest.spoken} now, then transfer.",
     )
 
 
@@ -190,7 +261,9 @@ def on_text_message_complete(call: guava.Call):
 
 @agent.on_question
 def on_question(call: guava.Call, question: str) -> str:
-    logger.info("Question received: %s", question)
+    if kb is not None:
+        return _answer_from_kb(question)
+
     document_qa = live_config.get().document_qa
     if document_qa is not None:
         return document_qa.ask(question)
@@ -200,17 +273,32 @@ def on_question(call: guava.Call, question: str) -> str:
     )
 
 
+def _answer_from_kb(question: str) -> str:
+    try:
+        answer = kb.ask(question)
+    except kb_client.KbUnavailable as error:
+        logger.warning("Knowledge service unavailable: %s", error)
+        return _fallback_message()
+    logger.info("Knowledge service answered found=%s", answer.found)
+    return answer.text if answer.found else _fallback_message()
+
+
+def _fallback_message() -> str:
+    return settings.KB_FALLBACK_MESSAGE if is_open() else settings.KB_FALLBACK_MESSAGE_AFTER_HOURS
+
+
 @agent.on_session_end
 def on_session_end(call: guava.Call, event: BotSessionEnded):
     transferred = event.termination_reason == "bot-transfer"
-    dest = destinations.resolve(live_config.get().numbers, call.get_field("continue_with")) if transferred else None
+    choice = call.get_field("continue_with") or call.get_field("outcome")
+    dest = destinations.resolve(live_config.get().numbers, choice) if transferred else None
 
     result = {
         "timestamp": datetime.now().isoformat(),
         "session_id": call.id,
         "termination_reason": event.termination_reason,
         "dnc": event.dnc,
-        "continue_with": call.get_field("continue_with"),
+        "choice": choice,
         "student_status": call.get_field("student_status"),
         "transfer_number": dest.number if dest else None,
         "transfer_destination": dest.label if dest else None,
@@ -219,9 +307,9 @@ def on_session_end(call: guava.Call, event: BotSessionEnded):
     print(json.dumps(result, indent=2, default=str))
 
     logger.info(
-        "Routing complete (session: %s) — continue_with=%r termination=%s "
+        "Routing complete (session: %s) — choice=%r termination=%s "
         "transfer_destination=%r",
-        call.id, result["continue_with"], event.termination_reason,
+        call.id, choice, event.termination_reason,
         result["transfer_destination"],
     )
 
