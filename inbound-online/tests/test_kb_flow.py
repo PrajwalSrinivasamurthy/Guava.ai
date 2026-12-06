@@ -1,6 +1,6 @@
-"""The flow where the front door answers Texas Tech Online questions itself (app.kb set) and
-connects callers to a person, as opposed to handing them to a program's virtual assistant.
-Offline: the knowledge service is a fake."""
+"""The call flow: the front door answers Texas Tech Online questions itself, from the
+knowledge service (app.kb set) or, without it, from the FAQ sheet, and connects callers to
+a person on the right program's line. Offline: the knowledge service is a fake."""
 
 import logging
 import threading
@@ -188,6 +188,28 @@ def test_the_question_text_is_never_logged(app, kb, caplog, failing):
         app.on_question(MockCall(), _QUESTION)
 
     assert "8675309" not in caplog.text
+
+
+def test_without_the_knowledge_service_the_call_still_starts_the_assist_task(app):
+    assert app.kb is None
+    call = _start(app, "open")
+
+    assert _task(call).task_id == "assist"
+    assert _field(call, "outcome").choices == [assist.TRANSFER, assist.DONE]
+
+
+def test_without_the_knowledge_service_questions_are_answered_from_the_faq_sheet(app):
+    assert app.on_question(MockCall(), "How long are terms?") == "fake answer"
+
+
+@pytest.mark.parametrize("hours", ["open", "after"])
+def test_without_any_knowledge_the_fallback_message_is_said(app, monkeypatch, hours):
+    app.settings.FORCE_HOURS = hours
+    numbers = app.live_config.get().numbers
+    monkeypatch.setattr(app.live_config, "_current", app.live_config.LiveConfig(document_qa=None, numbers=numbers))
+
+    expected = app.settings.KB_FALLBACK_MESSAGE if hours == "open" else app.settings.KB_FALLBACK_MESSAGE_AFTER_HOURS
+    assert app.on_question(MockCall(), "How long are terms?") == expected
 
 
 def test_the_question_text_is_never_logged_without_the_knowledge_service(app, caplog):

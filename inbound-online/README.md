@@ -1,22 +1,21 @@
 # inbound-online
 
-Texas Tech Online's front-door dispatcher. Greets the caller, classifies which program
-they need (Online / Graduate / K-12 / 10K Degree Completion / unsure), offers a choice
-between continuing with the virtual assistant or being transferred to a live team
-member, then hands off accordingly — matching legacy Grace's "Initial Bot"/"AH bot"
-behavior.
+Texas Tech Online's front-door line. Greets the caller, answers their Texas Tech Online
+questions itself, finds out which program they need (Online / Graduate / K-12 / 10K Degree
+Completion / unsure), and connects them to a person on that program's line when they ask
+for one. After hours it offers a voicemail on the Higher Ed Default line instead. It
+replaces legacy Grace's "Initial Bot"/"AH bot", which handed callers to the programs'
+ElevenLabs virtual assistants (Ava); that hand-off is gone. See `SCENARIOS.md`.
 
-## Knowledge service
+## Answering questions
 
-With `KB_SERVICE_URL` and `KB_API_KEY` set (see `.env.example`), the agent answers callers'
-Texas Tech Online questions itself through `kb-service`, from the Online knowledge base, and
-no longer offers any program's virtual assistant (Ava). It still asks which program the
-caller needs. When they ask for a person (or their questions are about Graduate, K-12 or
-10K), it transfers them to that program's line, as the route flow does for a person; after
-hours a voicemail goes to the general support line. If the service has no answer or can't
+With `KB_SERVICE_URL` and `KB_API_KEY` set (see `.env.example`), questions go to
+`kb-service`, which answers from the Online knowledge base. Without them, or with
+`KB_ENABLED=false`, they're answered from the FAQ sheet below. Questions about Graduate,
+K-12 or 10K are handed to that program's team. If there's no answer, or the service can't
 be reached within `KB_TIMEOUT_SECONDS`, the caller hears `settings.KB_FALLBACK_MESSAGE`
-(`KB_FALLBACK_MESSAGE_AFTER_HOURS` after hours). Without those settings, or with
-`KB_ENABLED=false`, the agent behaves as before.
+(`KB_FALLBACK_MESSAGE_AFTER_HOURS` after hours, which offers a voicemail instead of a
+transfer).
 
 ## Setup
 

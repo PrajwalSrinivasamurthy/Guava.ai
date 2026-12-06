@@ -1,7 +1,7 @@
 """Shared fixtures. Loads __main__.py as the importable module `app`.
 
 Offline only — no network, no LLM. destinations.py drives every routing decision as a plain
-data lookup, so the whole suite exercises it (and the on_call_start / on_route_complete wiring
+data lookup, so the whole suite exercises it (and the on_call_start / on_assist_complete wiring
 around it) by calling handlers directly on a MockCall.
 """
 
@@ -82,7 +82,7 @@ def _no_real_document_qa(app, monkeypatch):
 
 @pytest.fixture
 def call(app):
-    """A MockCall with on_call_start already run, so the route task/Fields exist.
+    """A MockCall with on_call_start already run, so the assist task/Fields exist.
 
     Every handler under test reads that state, so building it by hand in each test
     would be both noise and a place for the tests to drift from the real call.

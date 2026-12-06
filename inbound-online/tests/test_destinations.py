@@ -15,11 +15,11 @@ _ROUTES = destinations._routes(_NUMBERS)
 _FALLBACK = destinations.fallback(_NUMBERS)
 
 
-def _set_answers(call, program, online_service, continue_with):
+def _set_answers(call, program, online_service, outcome="Transfer to a person"):
     call.set_field("program", program)
     if online_service is not None:
         call.set_field("online_service", online_service)
-    call.set_field("continue_with", continue_with)
+    call.set_field("outcome", outcome)
 
 
 def _transfers(call):
@@ -42,82 +42,69 @@ def _ends_with_transfer_directive(message):
 
 
 @pytest.mark.parametrize(
-    "program,online_service,wants_ai,expected",
+    "program,online_service,expected",
     [(*key, dest) for key, dest in _ROUTES.items()],
-    ids=[dest.grace_outcome for dest in _ROUTES.values()],
+    ids=[f"{dest.grace_outcome} ({key[1] or key[0]})" for key, dest in _ROUTES.items()],
 )
-def test_route_reaches_its_grace_destination(app, call, program, online_service, wants_ai, expected):
-    continue_with = "Be connected to our virtual assistant" if wants_ai else "Be transferred to a live team member"
-    _set_answers(call, program, online_service, continue_with)
+def test_route_reaches_its_grace_destination(app, call, program, online_service, expected):
+    _set_answers(call, program, online_service)
 
-    app.on_route_complete(call)
+    app.on_assist_complete(call)
 
     assert _transfer_numbers(call)[-1] == expected.number
 
 
 @pytest.mark.parametrize(
-    "program,online_service,wants_ai,expected",
+    "program,online_service,expected",
     [(*key, dest) for key, dest in _ROUTES.items()],
-    ids=[dest.grace_outcome for dest in _ROUTES.values()],
+    ids=[f"{dest.grace_outcome} ({key[1] or key[0]})" for key, dest in _ROUTES.items()],
 )
-def test_transfer_message_carries_an_immediacy_directive(app, call, program, online_service, wants_ai, expected):
-    continue_with = "Be connected to our virtual assistant" if wants_ai else "Be transferred to a live team member"
-    _set_answers(call, program, online_service, continue_with)
+def test_transfer_message_carries_an_immediacy_directive(app, call, program, online_service, expected):
+    _set_answers(call, program, online_service)
 
-    app.on_route_complete(call)
+    app.on_assist_complete(call)
 
     xfer = _transfers(call)[-1]
     assert xfer.soft_transfer is True
     assert _ends_with_transfer_directive(xfer.transfer_message), xfer.transfer_message
+    assert expected.spoken in xfer.transfer_message
 
 
-def test_unnamed_program_falls_back_to_higher_ed_default_after_hours(app, call):
-    """No destination exists for "unsure which program" during business hours — the
-    caller stays with the bot instead (see the loop-back test below). After hours,
-    with no live team to reach, an unresolved program always falls back to voicemail —
-    continue_with isn't asked at all in this case, so it's irrelevant to the outcome."""
-    app.settings.FORCE_HOURS = "after"
-    call.set_field("program", "Not sure")
+def test_no_route_reaches_a_virtual_assistant():
+    """Every transfer goes to a person: no destination is one of the old ElevenLabs lines."""
+    destinations_ = [*_ROUTES.values(), _FALLBACK]
+    assert all("assistant" not in d.spoken and "ElevenLabs" not in d.grace_outcome for d in destinations_)
+    assert not any("ELEVENLABS" in attr for attr in _NUMBERS)
 
-    app.on_route_complete(call)
+
+@pytest.mark.parametrize("program,online_service", [("Not sure", None), ("Texas Tech Online", None), (None, None)])
+def test_an_unknown_program_or_service_falls_back_to_higher_ed_default(app, call, program, online_service):
+    if program is not None:
+        call.set_field("program", program)
+    call.set_field("outcome", "Transfer to a person")
+
+    app.on_assist_complete(call)
 
     assert _transfer_numbers(call)[-1] == _FALLBACK.number
 
 
 def test_fallback_transfer_message_carries_an_immediacy_directive(app, call):
-    app.settings.FORCE_HOURS = "after"
-    call.set_field("program", "Not sure")
+    _set_answers(call, "Not sure", None)
 
-    app.on_route_complete(call)
+    app.on_assist_complete(call)
 
     xfer = _transfers(call)[-1]
     assert xfer.soft_transfer is True
     assert _ends_with_transfer_directive(xfer.transfer_message), xfer.transfer_message
+    assert _FALLBACK.spoken in xfer.transfer_message
 
 
-def test_unsure_program_stays_with_the_bot_during_open_hours(app, call):
-    """No destination exists for "unsure which program" during business hours — keep
-    the caller talking to the bot instead of transferring anywhere. continue_with isn't
-    asked in this case at all, so the outcome doesn't depend on it being set."""
-    call.set_field("program", "Not sure")
-
-    app.on_route_complete(call)
-
-    assert _transfers(call) == []
-    set_task_calls = [c for c in call._command_queue if type(c).__name__ == "SetTaskCommand"]
-    assert len(set_task_calls) == 2, "expected on_call_start's task plus a re-opened one"
-
-
-@pytest.mark.parametrize(
-    "program,online_service",
-    [(key[0], key[1]) for key in _ROUTES if key[2] is False],
-)
+@pytest.mark.parametrize("program,online_service", list(_ROUTES))
 def test_after_hours_voicemail_reaches_higher_ed_default(program, online_service):
     """SCENARIOS.md: no live-queue/rep-line number is reachable after hours in the
-    legacy AH playbook — only Higher Ed Default and the 4 ElevenLabs numbers. "Leave a
-    voicemail" (only offered when closed) must not fall through to a program's live queue."""
-    dest = destinations.resolve(_NUMBERS, program, online_service, "Leave a voicemail")
-    assert dest == _FALLBACK
+    legacy AH playbook, only Higher Ed Default. A voicemail (only offered when closed)
+    must not fall through to a program's live queue."""
+    assert destinations.resolve(_NUMBERS, program, online_service, voicemail=True) == _FALLBACK
 
 
 def test_self_paced_rep_stays_unreachable():
@@ -132,7 +119,7 @@ def test_escalate_transfers_to_live_queue_when_open(app, call):
 
     app.on_escalate_handler(call)
 
-    assert _transfer_numbers(call)[-1] == _ROUTES[("Graduate", None, False)].number
+    assert _transfer_numbers(call)[-1] == _ROUTES[("Graduate", None)].number
 
 
 def test_escalate_after_hours_reaches_higher_ed_default(app):
@@ -148,35 +135,15 @@ def test_escalate_after_hours_reaches_higher_ed_default(app):
     assert _transfer_numbers(mock)[-1] == _FALLBACK.number
 
 
-def _continue_field(call):
-    task = next(c for c in call._command_queue if type(c).__name__ == "SetTaskCommand")
-    return next(item for item in task.action_items if getattr(item, "key", None) == "continue_with")
+def test_a_missing_number_hangs_up_instead_of_transferring(app, call, monkeypatch):
+    empty = {attr: "" for attr in app.live_config._NUMBER_MAPPING}
+    monkeypatch.setattr(app.live_config, "_current", app.live_config.LiveConfig(document_qa=None, numbers=empty))
+    _set_answers(call, "Graduate", None)
 
+    app.on_assist_complete(call)
 
-def test_hours_gate_offers_queue_option_when_open(app):
-    from guava.testing import MockCall
-
-    app.settings.FORCE_HOURS = "open"
-    mock = MockCall()
-    app.on_call_start(mock)
-
-    assert _continue_field(mock).choices == [
-        "Be connected to our virtual assistant",
-        "Be transferred to a queue to talk to a person",
-    ]
-
-
-def test_hours_gate_offers_voicemail_after_hours(app):
-    from guava.testing import MockCall
-
-    app.settings.FORCE_HOURS = "after"
-    mock = MockCall()
-    app.on_call_start(mock)
-
-    assert _continue_field(mock).choices == [
-        "Be connected to our virtual assistant",
-        "Leave a voicemail",
-    ]
+    assert _transfers(call) == []
+    assert any(type(c).__name__ == "SendInstructionCommand" for c in call._command_queue)
 
 
 def test_greeting_is_the_first_checklist_item(call):
@@ -245,9 +212,9 @@ def test_routes_reread_numbers_after_a_live_config_refresh(app, call, monkeypatc
         app.live_config, "_current",
         app.live_config.LiveConfig(document_qa=current.document_qa, numbers=changed_numbers),
     )
-    _set_answers(call, "Graduate", None, "Be transferred to a live team member")
+    _set_answers(call, "Graduate", None)
 
-    app.on_route_complete(call)
+    app.on_assist_complete(call)
 
     assert _transfer_numbers(call)[-1] == "+19995550100"
 
@@ -261,9 +228,8 @@ def test_fallback_rereads_numbers_after_a_live_config_refresh(app, call, monkeyp
         app.live_config, "_current",
         app.live_config.LiveConfig(document_qa=current.document_qa, numbers=changed_numbers),
     )
-    app.settings.FORCE_HOURS = "after"
-    call.set_field("program", "Not sure")
+    _set_answers(call, "Not sure", None)
 
-    app.on_route_complete(call)
+    app.on_assist_complete(call)
 
     assert _transfer_numbers(call)[-1] == "+19995550100"

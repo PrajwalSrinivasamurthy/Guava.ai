@@ -45,10 +45,6 @@ _NUMBER_MAPPING = {
     "GRAD_NUMBER": "grad_live",
     "K12_NUMBER": "k12_live",
     "TENK_NUMBER": "tenk_live",
-    "ONLINE_ELEVENLABS_NUMBER": "online_elevenlabs",
-    "K12_ELEVENLABS_NUMBER": "k12_elevenlabs",
-    "GRAD_ELEVENLABS_NUMBER": "grad_elevenlabs",
-    "TENK_ELEVENLABS_NUMBER": "tenk_elevenlabs",
 }
 
 _NAMESPACE = "texas-tech-online"

@@ -1,19 +1,12 @@
-"""Wording and fields for the flow where the agent answers questions itself (see
-settings.KB_SERVICE_URL), plus the program questions both flows ask, extracted from
-__main__.py so the call flow reads without noise."""
+"""Wording and fields for the call flow, where the agent answers questions itself and
+connects callers to the right team, extracted from __main__.py so the call flow reads
+without noise."""
 
 import guava
 
 TRANSFER = "Transfer to a person"
 VOICEMAIL = "Leave a voicemail"
 DONE = "No more questions"
-
-# The route task's continue_with answer that each outcome stands for, so both flows reach
-# the same destinations through destinations.resolve().
-CONTINUE_WITH = {
-    TRANSFER: "Be transferred to a queue to talk to a person",
-    VOICEMAIL: "Leave a voicemail",
-}
 
 
 def program_questions() -> list:

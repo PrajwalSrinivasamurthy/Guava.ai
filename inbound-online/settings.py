@@ -14,11 +14,6 @@ GRAD_NUMBER = os.environ.get("GRAD_NUMBER", "+18067426441")
 K12_NUMBER = os.environ.get("K12_NUMBER", "+18067427101")
 TENK_NUMBER = os.environ.get("TENK_NUMBER", "+18067420526")
 
-ONLINE_ELEVENLABS_NUMBER = os.environ.get("ONLINE_ELEVENLABS_NUMBER", "+18882817949")
-K12_ELEVENLABS_NUMBER = os.environ.get("K12_ELEVENLABS_NUMBER", "+18884178511")
-GRAD_ELEVENLABS_NUMBER = os.environ.get("GRAD_ELEVENLABS_NUMBER", "+18883323870")
-TENK_ELEVENLABS_NUMBER = os.environ.get("TENK_ELEVENLABS_NUMBER", "+18889707775")
-
 # Practice-hours gate. Confirmed with Texas Tech (2026-09-17): the support center staggers
 # staff lunches, so it's continuously open 8am-5pm Central with no midday closure. Days not
 # present in this dict (Sat/Sun here) and dates in HOLIDAYS below are treated as closed.
@@ -65,8 +60,8 @@ HOLIDAYS: dict[str, str] = {
 FORCE_HOLIDAY_NAME = os.environ.get("FORCE_HOLIDAY_NAME", "")
 
 # Knowledge service (kb-service) that answers callers' questions. When the URL and key are
-# set and KB_ENABLED isn't "false", the agent answers questions itself and drops the
-# virtual-assistant (Ava) choices; otherwise it behaves as it did before the service existed.
+# set and KB_ENABLED isn't "false", questions go to it; otherwise they're answered from the
+# FAQ sheet (FAQ_SPREADSHEET_ID below).
 KB_SERVICE_URL = os.environ.get("KB_SERVICE_URL", "")
 KB_API_KEY = os.environ.get("KB_API_KEY", "")
 KB_ENABLED = os.environ.get("KB_ENABLED", "true").lower() != "false"

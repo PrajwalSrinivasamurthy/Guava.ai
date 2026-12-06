@@ -13,56 +13,49 @@ from dataclasses import dataclass
 class Destination:
     grace_outcome: str  # Grace's own outcome_name, for traceability
     number: str
-    label: str  # spoken/log-facing label
+    label: str  # log-facing label
+    spoken: str  # how the agent names the destination aloud while transferring
 
 
-# Keyed by the (program, online_service, wants_ai) combination that reaches it. online_service
-# is only relevant when program == "Texas Tech Online" and wants_ai is False (every Online
-# sub-flavor shares one virtual-assistant destination) — every other combination uses
-# online_service=None.
-def _routes(numbers: dict[str, str]) -> dict[tuple[str, str | None, bool], Destination]:
+# Keyed by the (program, online_service) pair that reaches it. online_service only matters
+# when program == "Texas Tech Online"; every other program uses online_service=None.
+def _routes(numbers: dict[str, str]) -> dict[tuple[str, str | None], Destination]:
     return {
-        ("Graduate", None, True): Destination(
-            "End - Route to Grad ElevenLabs", numbers["GRAD_ELEVENLABS_NUMBER"], "our virtual assistant"
+        ("Graduate", None): Destination(
+            "End - Route to Grad", numbers["GRAD_NUMBER"], "Graduate live queue", "the Graduate team"
         ),
-        ("Graduate", None, False): Destination(
-            "End - Route to Grad", numbers["GRAD_NUMBER"], "Graduate live queue"
+        ("K-12", None): Destination(
+            "End - Route to K12", numbers["K12_NUMBER"], "K-12 live queue", "the K-12 team"
         ),
-        ("K-12", None, True): Destination(
-            "End - Route to K12 ElevenLabs", numbers["K12_ELEVENLABS_NUMBER"], "our virtual assistant"
+        ("10K Degree Completion", None): Destination(
+            "End - Route to 10K", numbers["TENK_NUMBER"], "10K Degree Completion live queue",
+            "the 10K Degree Completion team",
         ),
-        ("K-12", None, False): Destination(
-            "End - Route to K12", numbers["K12_NUMBER"], "K-12 live queue"
+        ("Texas Tech Online", "Degree completion / Online Plus"): Destination(
+            "End - Route to Online Signature Plus Rep", numbers["SIGNATURE_PLUS_REP_NUMBER"],
+            "Signature Plus Rep line", "our Online Plus team",
         ),
-        ("10K Degree Completion", None, True): Destination(
-            "End - Route to 10K ElevenLabs", numbers["TENK_ELEVENLABS_NUMBER"], "our virtual assistant"
+        ("Texas Tech Online", "Flexible Learning"): Destination(
+            "End - Route to Flexible Learning", numbers["FLEXIBLE_LEARNING_NUMBER"],
+            "Flexible Learning line", "our Flexible Learning team",
         ),
-        ("10K Degree Completion", None, False): Destination(
-            "End - Route to 10K", numbers["TENK_NUMBER"], "10K Degree Completion live queue"
+        ("Texas Tech Online", "Microcredentials"): Destination(
+            "End - Route to Flexible Learning", numbers["FLEXIBLE_LEARNING_NUMBER"],
+            "Flexible Learning line", "our Flexible Learning team",
         ),
-        ("Texas Tech Online", None, True): Destination(
-            "End - Route to Online ElevenLabs", numbers["ONLINE_ELEVENLABS_NUMBER"], "our virtual assistant"
-        ),
-        ("Texas Tech Online", "Degree completion / Online Plus", False): Destination(
-            "End - Route to Online Signature Plus Rep", numbers["SIGNATURE_PLUS_REP_NUMBER"], "Signature Plus Rep line"
-        ),
-        ("Texas Tech Online", "Flexible Learning", False): Destination(
-            "End - Route to Flexible Learning", numbers["FLEXIBLE_LEARNING_NUMBER"], "Flexible Learning line"
-        ),
-        ("Texas Tech Online", "Microcredentials", False): Destination(
-            "End - Route to Flexible Learning", numbers["FLEXIBLE_LEARNING_NUMBER"], "Flexible Learning line"
-        ),
-        ("Texas Tech Online", "Career Certificates", False): Destination(
-            "End - Route to Flexible Learning", numbers["FLEXIBLE_LEARNING_NUMBER"], "Flexible Learning line"
+        ("Texas Tech Online", "Career Certificates"): Destination(
+            "End - Route to Flexible Learning", numbers["FLEXIBLE_LEARNING_NUMBER"],
+            "Flexible Learning line", "our Flexible Learning team",
         ),
     }
 
 
 def fallback(numbers: dict[str, str]) -> Destination:
-    """Caller never named a recognizable program (e.g. picked "Not sure"). Matches
-    Grace's "no program named" exit."""
+    """No recognizable program (e.g. "Not sure", or Texas Tech Online without a service), or
+    a voicemail. Matches Grace's "no program named" exit."""
     return Destination(
-        "End - Route to Higher Ed Default", numbers["HIGHER_ED_DEFAULT_NUMBER"], "our general support line"
+        "End - Route to Higher Ed Default", numbers["HIGHER_ED_DEFAULT_NUMBER"],
+        "Higher Ed Default line", "our support center",
     )
 
 
@@ -71,14 +64,13 @@ def fallback(numbers: dict[str, str]) -> Destination:
 UNREACHABLE_SELF_PACED_REP_NUMBER = "+18067424035"
 
 
-def resolve(numbers: dict[str, str], program: str | None, online_service: str | None, continue_with: str | None) -> Destination:
-    """Returns the Destination for the caller's resolved program/service/continue_with answers."""
-    # "Leave a voicemail" is only offered after hours, and per SCENARIOS.md's "What is
-    # confirmed NOT reachable after hours", no live-queue/rep-line number is reachable in
-    # the legacy AH playbook — only Higher Ed Default and the 4 ElevenLabs numbers. Route
-    # it to fallback() instead of falling through to the program's (daytime) live queue.
-    if continue_with == "Leave a voicemail":
+def resolve(numbers: dict[str, str], program: str | None, online_service: str | None, voicemail: bool = False) -> Destination:
+    """Returns the person to transfer the caller to for their program and service.
+
+    A voicemail is only offered after hours, and per SCENARIOS.md no live-queue or rep-line
+    number is reachable after hours in the legacy playbook, only Higher Ed Default — so it
+    goes to fallback() instead of the program's daytime line."""
+    if voicemail:
         return fallback(numbers)
-    wants_ai = continue_with == "Be connected to our virtual assistant"
-    key_service = online_service if program == "Texas Tech Online" and not wants_ai else None
-    return _routes(numbers).get((program, key_service, wants_ai), fallback(numbers))
+    service = online_service if program == "Texas Tech Online" else None
+    return _routes(numbers).get((program, service), fallback(numbers))
