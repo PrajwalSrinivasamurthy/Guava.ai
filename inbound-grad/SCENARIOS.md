@@ -1,7 +1,43 @@
 # Graduate — Expected Behavior
 
-Documents the legacy system's exported configuration directly, with no reference to
-our own Guava reimplementation — this is what the legacy system actually specifies.
+## Call flow
+
+Every call is answered by this agent: there is no hand-off to a virtual assistant. The task
+is `assist` and its field is `outcome`.
+
+Open hours: greeting, then the caller asks any number of questions until they pick one of
+two outcomes.
+
+| Outcome | Result | Destination |
+|---|---|---|
+| Transfer to a person (asked for a person, the team or a representative) | `End - Route to Grad` | `LIVE_NUMBER` (`+18067426441`) |
+| No more questions | goodbye, hang up | none |
+
+After hours: same, with these outcomes.
+
+| Outcome | Result | Destination |
+|---|---|---|
+| Leave a voicemail | `End - Route to TTU Online Grad (voicemail)` | `LIVE_NUMBER` (`+18067426441`) |
+| Receive a text message (only offered when `GRAD_AH_TEXT_URL` is set) | texts the link, hangs up | none |
+| No more questions | goodbye, hang up | none |
+
+A transfer is announced as "our team". An unrecognized outcome goes to `LIVE_NUMBER`, and a
+destination with no number configured ends the call with a follow-up message. An outcome
+that is missing when the task completes is logged as a warning and goes to `LIVE_NUMBER`.
+
+Questions go to `kb-service` when `KB_SERVICE_URL` and `KB_API_KEY` are set and
+`KB_ENABLED` isn't `false`; otherwise they're answered from the FAQ sheet. The answer is
+spoken when there is one. When there's none, or the service can't be reached in time, the
+agent says: "I'm sorry, I don't have an answer for that. I can transfer you to our team, or
+you can ask me something else." After hours it offers a voicemail instead of the transfer.
+Question text is never logged: the agent doesn't log it, and `privacy.py` redacts the line
+the Guava SDK writes.
+
+## Legacy playbooks (replaced)
+
+What the legacy system specified before this agent, kept for reference. Its virtual
+assistant outcomes (Ava, the ElevenLabs numbers) are no longer used: the agent answers
+questions in the call, and every transfer goes to a person.
 
 Destination addresses:
 - **Escalation** → `+18067426441` (used by both `End - Route to Online Grad` and
@@ -9,7 +45,7 @@ Destination addresses:
 - **End - Route to ElevenLabs** → `+18883323870`
 - `End - Hangup` / `hang_up` → no destination, call simply ends
 
-## Open Hours (playbook: "Grad + EL (Production)", start page `742f89079ecd`)
+### Open Hours (playbook: "Grad + EL (Production)", start page `742f89079ecd`)
 
 Flow: `742f89079ecd` (Placeholder, unconditional) → `710e5035a29d313a` ("Time of Day",
 formula on `working_hours`) →
@@ -35,7 +71,7 @@ the two real exits are its links:
 That's the complete open-hours scenario set: exactly 2 reachable outcomes (Ava or
 queue), gated only by `working_hours`.
 
-## After Hours (playbook: "Grad + EL AH (Production)", start page `fbefd049a4cc2373`)
+### After Hours (playbook: "Grad + EL AH (Production)", start page `fbefd049a4cc2373`)
 
 Flow: `fbefd049a4cc2373` ("New Logic Page", formula on `holiday_status`) →
 - if `holiday_status == "closed"` → `030e978a5abd0254` ("AH (Holidays)")
@@ -59,7 +95,7 @@ the same phone number as the daytime queue option, relying on the receiving side
 phone system to route an unattended line to voicemail; the playbook itself doesn't
 distinguish "ring live" vs "go to voicemail" — it just dials the same address.
 
-## Notes — orphaned/unreachable content in the AH playbook
+### Notes — orphaned/unreachable content in the AH playbook
 
 Traced every `links[].target_id`, `conditional_links[].target_id`, and
 `no_matching_condition_page_id` in the AH playbook from `start_page_id` outward. The
@@ -102,36 +138,3 @@ is in the source data exactly as found, not a transcription error here. Given th
 orphaned pages containing this branding are also the ones that are unreachable, it's
 possible this K12-labeled content was copy-pasted from K12's AH playbook as a starting
 point and then abandoned/bypassed rather than cleaned up.
-
-## Knowledge-service flow
-
-Used when `KB_SERVICE_URL` and `KB_API_KEY` are set and `KB_ENABLED` isn't `false`. The
-sections above describe the flow without it. The task is `assist` and its field is
-`outcome`.
-
-Open hours: greeting, then the caller asks any number of questions (answered by
-`kb-service`) until they pick one of two outcomes.
-
-| Outcome | Result | Destination |
-|---|---|---|
-| Transfer to a person (asked for a person, the team or a representative) | `End - Route to Grad` | `LIVE_NUMBER` |
-| No more questions | goodbye, hang up | none |
-
-After hours: same, with these outcomes.
-
-| Outcome | Result | Destination |
-|---|---|---|
-| Leave a voicemail | `End - Route to TTU Online Grad (voicemail)` | `LIVE_NUMBER` |
-| Receive a text message (only offered when `GRAD_AH_TEXT_URL` is set) | texts the link, hangs up | none |
-| No more questions | goodbye, hang up | none |
-
-The virtual assistant (`ELEVENLABS_NUMBER`) is not offered in this flow. A transfer is
-announced as "our team". An unrecognized outcome goes to `LIVE_NUMBER`, and a destination
-with no number configured ends the call with a follow-up message. An outcome that is missing
-when the task completes is logged as a warning and goes to `LIVE_NUMBER`.
-
-Questions: the service's answer is spoken when it has one. When it has none, or can't be
-reached in time, the agent says: "I'm sorry, I don't have an answer for that. I can
-transfer you to our team, or you can ask me something else." After hours it offers a
-voicemail instead of the transfer. Question text is never logged: the agent doesn't log it,
-and `privacy.py` redacts the line the Guava SDK writes.

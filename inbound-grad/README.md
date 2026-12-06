@@ -1,20 +1,20 @@
 # inbound-grad
 
-Texas Tech Graduate School's dedicated inbound line. Greets the caller and offers a
-choice between continuing with the virtual assistant or being transferred to a live
-team member (during business hours) — or continuing with the assistant or leaving a
-voicemail (after hours) — then hands off accordingly. Matches legacy Grace's "Grad +
-EL (Production)" / "Grad + EL AH (Production)" playbooks.
+Texas Tech Graduate School's dedicated inbound line. Greets the caller, answers their
+questions itself, and connects them to the Graduate team (`LIVE_NUMBER`) when they ask for
+a person. After hours it offers a voicemail (same number) or a text message with a link
+instead. It replaces legacy Grace's "Grad + EL (Production)" / "Grad + EL AH (Production)"
+playbooks, which handed callers to the ElevenLabs virtual assistant (Ava); that hand-off is
+gone. See `SCENARIOS.md`.
 
-## Knowledge service
+## Answering questions
 
-With `KB_SERVICE_URL` and `KB_API_KEY` set (see `.env.example`), the agent answers callers'
-questions itself through `kb-service`, from its own knowledge base, and no longer offers the
-virtual assistant (Ava). Callers can ask any number of questions, ask for a person (transfer
-to our team), or finish. If the service has no answer or can't be reached within
-`KB_TIMEOUT_SECONDS`, the caller hears `settings.KB_FALLBACK_MESSAGE`
-(`KB_FALLBACK_MESSAGE_AFTER_HOURS` after hours, which offers a voicemail instead of a
-transfer). Without those settings, or with `KB_ENABLED=false`, the agent behaves as before.
+With `KB_SERVICE_URL` and `KB_API_KEY` set (see `.env.example`), questions go to
+`kb-service`, which answers from Grad's own knowledge base. Without them, or with
+`KB_ENABLED=false`, they're answered from the FAQ sheet below. If there's no answer, or the
+service can't be reached within `KB_TIMEOUT_SECONDS`, the caller hears
+`settings.KB_FALLBACK_MESSAGE` (`KB_FALLBACK_MESSAGE_AFTER_HOURS` after hours, which offers
+a voicemail instead of a transfer).
 
 ## Setup
 
@@ -26,8 +26,8 @@ uv sync
 FAQ content (`on_question`) loads from a Google Sheet via `config_sheet.py` — see
 `.env.example` for `FAQ_SPREADSHEET_ID`/`FAQ_SHEET_TAB` (see `settings.py` for the default tab name).
 No committed seed exists yet — until
-`FAQ_SPREADSHEET_ID` is set and a Sheet exists, `on_question` falls back to a fixed
-message.
+`FAQ_SPREADSHEET_ID` is set and a Sheet exists (or the knowledge service is configured),
+`on_question` falls back to the fixed message above.
 
 Refresh the committed seed cache (`config_cache.json`) from the live sheet:
 

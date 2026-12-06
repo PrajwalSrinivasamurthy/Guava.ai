@@ -1,4 +1,4 @@
-"""One test per named Grace destination, plus the hours-gate and greeting guardrails.
+"""One test per named Grace destination, plus the greeting guardrails.
 
 Parametrization iterates destinations._routes() directly so this list can never drift
 from the routing table.
@@ -35,27 +35,27 @@ def _ends_with_transfer_directive(message):
 
 
 @pytest.mark.parametrize(
-    "continue_with,expected",
+    "outcome,expected",
     list(_ROUTES.items()),
     ids=[dest.grace_outcome for dest in _ROUTES.values()],
 )
-def test_route_reaches_its_grace_destination(app, call, continue_with, expected):
-    call.set_field("continue_with", continue_with)
+def test_outcome_reaches_its_grace_destination(app, call, outcome, expected):
+    call.set_field("outcome", outcome)
 
-    app.on_route_complete(call)
+    app.on_assist_complete(call)
 
     assert _transfer_numbers(call)[-1] == expected.number
 
 
 @pytest.mark.parametrize(
-    "continue_with,expected",
+    "outcome,expected",
     list(_ROUTES.items()),
     ids=[dest.grace_outcome for dest in _ROUTES.values()],
 )
-def test_transfer_message_carries_an_immediacy_directive(app, call, continue_with, expected):
-    call.set_field("continue_with", continue_with)
+def test_transfer_message_carries_an_immediacy_directive(app, call, outcome, expected):
+    call.set_field("outcome", outcome)
 
-    app.on_route_complete(call)
+    app.on_assist_complete(call)
 
     xfer = _transfers(call)[-1]
     assert xfer.soft_transfer is True
@@ -64,36 +64,10 @@ def test_transfer_message_carries_an_immediacy_directive(app, call, continue_wit
     assert "Texas Tech Graduate School" not in xfer.transfer_message
 
 
-def _continue_field(call):
-    task = next(c for c in call._command_queue if type(c).__name__ == "SetTaskCommand")
-    return next(item for item in task.action_items if getattr(item, "key", None) == "continue_with")
-
-
-def test_hours_gate_offers_live_team_member_when_open(app):
-    from guava.testing import MockCall
-
-    app.settings.FORCE_HOURS = "open"
-    mock = MockCall()
-    app.on_call_start(mock)
-
-    assert _continue_field(mock).choices == [
-        "Be connected to our virtual assistant",
-        "Be transferred to a queue to talk to a person",
-    ]
-
-
-def test_hours_gate_offers_voicemail_after_hours(app):
-    from guava.testing import MockCall
-
-    app.settings.FORCE_HOURS = "after"
-    mock = MockCall()
-    app.on_call_start(mock)
-
-    assert _continue_field(mock).choices == [
-        "Be connected to our virtual assistant",
-        "Leave a voicemail",
-        "Receive a text message",
-    ]
+def test_no_route_reaches_a_virtual_assistant(app):
+    """Every transfer goes to a person: no destination is the old virtual assistant line."""
+    assert all("assistant" not in dest.spoken and "ElevenLabs" not in dest.label for dest in _ROUTES.values())
+    assert set(_NUMBERS) == {"LIVE_NUMBER"}
 
 
 def test_greeting_is_the_first_checklist_item(call):
@@ -158,9 +132,9 @@ def test_checklist_never_has_two_consecutive_says(app):
 def test_text_message_never_transfers_and_hangs_up(app, call, monkeypatch):
     sent_calls = []
     monkeypatch.setattr(app.sms, "send_link", lambda *a, **k: sent_calls.append(a) or True)
-    call.set_field("continue_with", "Receive a text message")
+    call.set_field("outcome", "Receive a text message")
 
-    app.on_route_complete(call)
+    app.on_assist_complete(call)
 
     assert not any(type(c).__name__ == "TransferCommand" for c in call._command_queue)
     assert any(type(c).__name__ == "SendInstructionCommand" for c in call._command_queue)
@@ -169,29 +143,29 @@ def test_text_message_never_transfers_and_hangs_up(app, call, monkeypatch):
 
 def test_text_message_send_failure_still_hangs_up_without_transfer(app, call, monkeypatch):
     monkeypatch.setattr(app.sms, "send_link", lambda *a, **k: False)
-    call.set_field("continue_with", "Receive a text message")
+    call.set_field("outcome", "Receive a text message")
 
-    app.on_route_complete(call)
+    app.on_assist_complete(call)
 
     assert not any(type(c).__name__ == "TransferCommand" for c in call._command_queue)
     assert any(type(c).__name__ == "SendInstructionCommand" for c in call._command_queue)
 
 
-def test_unrecognized_continue_with_falls_back_to_live_queue(app, call):
-    """continue_with is a fixed-choice field, but the model isn't guaranteed to return an
+def test_unrecognized_outcome_falls_back_to_live_queue(app, call):
+    """outcome is a fixed-choice field, but the model isn't guaranteed to return an
     exact match — garbled free text should route to a human instead of crashing the
     call-handling callback with an AttributeError on a None destination."""
-    call.set_field("continue_with", "some unexpected free-text value")
+    call.set_field("outcome", "some unexpected free-text value")
 
-    app.on_route_complete(call)
+    app.on_assist_complete(call)
 
     assert _transfer_numbers(call)[-1] == _FALLBACK.number
 
 
 def test_fallback_transfer_message_carries_an_immediacy_directive(app, call):
-    call.set_field("continue_with", "some unexpected free-text value")
+    call.set_field("outcome", "some unexpected free-text value")
 
-    app.on_route_complete(call)
+    app.on_assist_complete(call)
 
     xfer = _transfers(call)[-1]
     assert xfer.soft_transfer is True
@@ -209,8 +183,8 @@ def test_routes_reread_numbers_after_a_live_config_refresh(app, call, monkeypatc
         app.live_config, "_current",
         app.live_config.LiveConfig(document_qa=current.document_qa, numbers=changed_numbers),
     )
-    call.set_field("continue_with", "Be transferred to a queue to talk to a person")
+    call.set_field("outcome", "Transfer to a person")
 
-    app.on_route_complete(call)
+    app.on_assist_complete(call)
 
     assert _transfer_numbers(call)[-1] == "+19995550100"
