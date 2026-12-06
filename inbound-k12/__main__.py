@@ -17,7 +17,7 @@ import settings
 
 # Builds the first FAQ + phone-number snapshot (cache-only — never blocks startup on
 # a Sheets outage) BEFORE destinations.py builds its routing table below, so it has
-# settings.LIVE_NUMBER / settings.ELEVENLABS_NUMBER applied on the first read too.
+# settings.LIVE_NUMBER applied on the first read too.
 # live_config.start_poller() (below, in __main__) re-runs this every
 # settings.CONFIG_POLL_SECONDS so later sheet edits show up without a redeploy.
 live_config.init()
@@ -38,8 +38,8 @@ privacy.install()
 if os.environ.get("GUAVA_LOCAL_API_KEY") and not os.environ.get("GUAVA_API_KEY"):
     os.environ["GUAVA_API_KEY"] = os.environ["GUAVA_LOCAL_API_KEY"]
 
-# Present when the knowledge service is configured: the agent then answers questions
-# itself instead of handing callers to the virtual assistant.
+# Present when the knowledge service is configured. Without it, questions are answered
+# from the FAQ sheet (live_config's DocumentQA) instead.
 kb = (
     kb_client.KbClient(settings.KB_SERVICE_URL, settings.KB_API_KEY, settings.KB_TIMEOUT_SECONDS)
     if settings.KB_ENABLED and settings.KB_SERVICE_URL and settings.KB_API_KEY
@@ -52,10 +52,6 @@ agent = guava.Agent(
     purpose=(
         f"You are the phone assistant for {settings.ORGANIZATION_NAME}. Answer callers' "
         "questions about it, and connect them to our team when they ask for a person."
-        if kb is not None else
-        f"You are the phone agent for {settings.ORGANIZATION_NAME}. Help callers "
-        "reach the right place — either connect them to our virtual assistant or "
-        "to a live team member."
     ),
     voice=settings.AGENT_VOICE,
     pronunciations=settings.PRONUNCIATIONS,
@@ -76,77 +72,7 @@ def on_call_start(call: guava.Call):
     if kb is not None:
         # Open the connection to the knowledge service while the greeting plays.
         threading.Thread(target=kb.warm, name="kb-warm", daemon=True).start()
-        _start_assist_task(call)
-        return
-
-    open_now = is_open()
-
-    greeting = (
-        f"Thank you for calling {settings.ORGANIZATION_NAME}! My name is "
-        f"{settings.AGENT_NAME}, your virtual assistant. Please note that this "
-        "call may be recorded."
-    )
-
-    if open_now:
-        continue_field = guava.Field(
-            key="continue_with",
-            field_type="multiple_choice",
-            choices=["Be connected to our virtual assistant", "Be transferred to a queue to talk to a person"],
-            description=(
-                "Ask whether they'd like to be connected to our virtual assistant "
-                "or transferred to a queue to talk to a person. If they ask to be "
-                "'transferred' but name the virtual assistant, Ava, the AI, or the "
-                "bot, that still means the virtual assistant choice — only pick the "
-                "queue/person choice when they want a human with no such mention."
-            ),
-        )
-    else:
-        holiday = utils.holiday_name()
-        # Fold into the single greeting Say rather than a second back-to-back Say item —
-        # the checklist should never have two consecutive Say items.
-        if holiday:
-            greeting += (
-                f" Our offices are currently closed in observance of {holiday}. If you have "
-                "any questions, I will transfer you to our virtual assistant. You can "
-                "also choose to leave a voicemail for the team, or receive a text message "
-                "with the link to submit a ticket."
-            )
-        else:
-            greeting += (
-                " Our offices are currently closed. Representatives will be available during "
-                "business hours. If you have any questions, I will transfer you to our "
-                "virtual assistant. You can also choose to leave a voicemail for the "
-                "team, or receive a text message with the link to submit a ticket."
-            )
-        continue_field = guava.Field(
-            key="continue_with",
-            field_type="multiple_choice",
-            choices=["Be connected to our virtual assistant", "Leave a voicemail", "Receive a text message"],
-            description=(
-                "Let them know our live team isn't available right now, then ask whether "
-                "they'd like to be connected to our virtual assistant, leave a voicemail, or "
-                "receive a text message with a link. If they ask for the virtual assistant, "
-                "Ava, the AI, or the bot by name, that's 'Be connected to our virtual "
-                "assistant' — don't treat Ava as an unavailable person."
-            ),
-        )
-
-    checklist = [
-        guava.Say(greeting, key="greeting"),
-        continue_field,
-        "This task is now complete once you know where the caller needs to go.",
-    ]
-
-    call.set_task(
-        "route",
-        objective=(
-            "Determine whether the caller wants to be connected to our virtual "
-            f"assistant or transferred, then hand off. Answer general questions "
-            f"about {settings.ORGANIZATION_NAME} along the way."
-        ),
-        checklist=checklist,
-        completion_criteria="Complete once continue_with is known.",
-    )
+    _start_assist_task(call)
 
 
 def _start_assist_task(call: guava.Call):
@@ -167,16 +93,6 @@ def _start_assist_task(call: guava.Call):
         ],
         completion_criteria="Complete once the caller has said they want a person or are finished.",
     )
-
-
-@agent.on_task_complete("route")
-def on_route_complete(call: guava.Call):
-    continue_with = call.get_field("continue_with")
-    if continue_with == "Receive a text message":
-        _start_text_message(call)
-        return
-
-    _transfer(call, continue_with)
 
 
 @agent.on_task_complete("assist")
@@ -235,7 +151,9 @@ def _start_text_message(call: guava.Call):
 
 @agent.on_task_complete("text_message")
 def on_text_message_complete(call: guava.Call):
-    is_student = call.get_field("student_status") == "Yes"
+    # Only a clear "No" gets the information form, as in the legacy playbook; a missing or
+    # garbled answer gets the service portal like a current student.
+    is_student = call.get_field("student_status") != "No"
     from_number = getattr(call.call_info, "from_number", None)
     if is_student:
         sent = sms.send_link(from_number, settings.K12_SERVICENOW_PORTAL_URL,
@@ -267,10 +185,7 @@ def on_question(call: guava.Call, question: str) -> str:
     document_qa = live_config.get().document_qa
     if document_qa is not None:
         return document_qa.ask(question)
-    return (
-        "I'm not able to answer that right now — my knowledge base didn't load. "
-        f"I can still connect you to the right team at {settings.ORGANIZATION_NAME}."
-    )
+    return _fallback_message()
 
 
 def _answer_from_kb(question: str) -> str:
@@ -290,7 +205,7 @@ def _fallback_message() -> str:
 @agent.on_session_end
 def on_session_end(call: guava.Call, event: BotSessionEnded):
     transferred = event.termination_reason == "bot-transfer"
-    choice = call.get_field("continue_with") or call.get_field("outcome")
+    choice = call.get_field("outcome")
     dest = destinations.resolve(live_config.get().numbers, choice) if transferred else None
 
     result = {

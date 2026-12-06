@@ -8,7 +8,6 @@ AGENT_SECONDARY_LANGUAGES = ["spanish"]
 
 # Destination numbers, from a fresh legacy-platform snapshot (2026-09-02).
 LIVE_NUMBER = os.environ.get("LIVE_NUMBER", "+18067427101")
-ELEVENLABS_NUMBER = os.environ.get("ELEVENLABS_NUMBER", "+18884178511")
 
 # Practice-hours gate. Confirmed with Texas Tech (2026-09-17): the support center staggers
 # staff lunches, so it's continuously open 8am-5pm Central with no midday closure. Real
@@ -71,15 +70,15 @@ K12_RFI_FORM_URL = os.environ.get(
 )
 
 # Knowledge service (kb-service) that answers callers' questions. When the URL and key are
-# set and KB_ENABLED isn't "false", the agent answers questions itself and drops the
-# virtual-assistant (Ava) choice; otherwise it behaves as it did before the service existed.
+# set and KB_ENABLED isn't "false", questions go to it; otherwise they're answered from the
+# FAQ sheet (FAQ_SPREADSHEET_ID below).
 KB_SERVICE_URL = os.environ.get("KB_SERVICE_URL", "")
 KB_API_KEY = os.environ.get("KB_API_KEY", "")
 KB_ENABLED = os.environ.get("KB_ENABLED", "true").lower() != "false"
 KB_TIMEOUT_SECONDS = float(os.environ.get("KB_TIMEOUT_SECONDS", "8"))
 
-# Said when the knowledge service has no answer or can't be reached. After hours nobody can
-# take a transfer, so the second version offers a voicemail instead.
+# Said when there's no answer, or the knowledge service can't be reached. After hours
+# nobody can take a transfer, so the second version offers a voicemail instead.
 KB_FALLBACK_MESSAGE = (
     "I'm sorry, I don't have an answer for that. I can transfer you to our team, "
     "or you can ask me something else."
