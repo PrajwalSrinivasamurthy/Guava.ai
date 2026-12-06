@@ -66,12 +66,14 @@ base has its own table, organization name (used in the answering prompt) and rat
 
 ```bash
 KB_NAMES=cla,grad
-KB_CLA_ORGANIZATION=Career Learning Academy
+KB_CLA_ORGANIZATION="Career Learning Academy"
 KB_CLA_TABLE=kb_chunks              # optional, default kb_<name>
 KB_CLA_KEY_HASHES=<sha256>,<sha256>
-KB_GRAD_ORGANIZATION=Texas Tech Graduate School
+KB_GRAD_ORGANIZATION="Texas Tech Graduate School"
 KB_GRAD_KEY_HASHES=<sha256>
 ```
+
+Quote values that contain spaces, as `uv run --env-file` drops them otherwise.
 
 Without `KB_NAMES` the service has one knowledge base, set by `ORGANIZATION_NAME`,
 `KB_API_KEY_HASHES` and the `kb_chunks` table, as before. To move an existing setup over,
