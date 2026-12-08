@@ -11,6 +11,7 @@ from psycopg_pool import ConnectionPool
 from kb_service.answering import RagAnswerer
 from kb_service.embedding import OpenAIEmbedder
 from kb_service.generation import OpenAIGenerator
+from kb_service.interfaces import VectorIndex
 from kb_service.pgvector_index import PgVectorIndex
 from kb_service.retrieval import IndexRetriever
 from kb_service.settings import KnowledgeBase, Settings
@@ -65,10 +66,17 @@ def build_index(pool: ConnectionPool, settings: Settings, knowledge_base: Knowle
 
 
 def build_answerer(
-    pool: ConnectionPool, settings: Settings, knowledge_base: KnowledgeBase, client: Any = None
+    pool: ConnectionPool,
+    settings: Settings,
+    knowledge_base: KnowledgeBase,
+    client: Any = None,
+    index: VectorIndex | None = None,
 ) -> RagAnswerer:
-    """A caller is waiting on the phone, so requests made while answering retry only once."""
+    """A caller is waiting on the phone, so requests made while answering retry only once.
+
+    Pass an index to search through it instead of the one built from settings (the evals
+    wrap the real index to record distances)."""
     client = client or build_openai_client(settings, max_retries=1)
-    retriever = IndexRetriever(build_embedder(settings, client), build_index(pool, settings, knowledge_base))
+    retriever = IndexRetriever(build_embedder(settings, client), index or build_index(pool, settings, knowledge_base))
     generator = OpenAIGenerator(client, settings.chat_model, knowledge_base.organization, settings.answer_max_tokens)
     return RagAnswerer(retriever, generator, settings.retrieval_limit)
