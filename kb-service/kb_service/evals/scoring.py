@@ -4,6 +4,7 @@ import json
 import math
 import re
 import statistics
+from collections import Counter
 from dataclasses import dataclass
 from pathlib import Path
 
@@ -14,13 +15,18 @@ DECLINED = "declined"
 WRONG_ANSWER = "wrong answer"
 MISSING_FACT = "missing fact"
 FORBIDDEN = "forbidden text"
+# Took longer than the agent waits, so the caller heard the fallback instead.
+TOO_SLOW = "too slow"
 ERROR = "error"
+
+# How long the voice agents wait for an answer (KB_TIMEOUT_SECONDS in each agent).
+AGENT_WAIT_SECONDS = 8.0
 
 
 @dataclass(frozen=True)
 class Case:
     """One question and what the service should do with it. Each fact is a tuple of
-    acceptable spellings, any one of which must appear in the answer."""
+    acceptable spellings, any one of which must appear in the answer as whole words."""
 
     id: str
     category: str
@@ -64,6 +70,7 @@ class Summary:
     declined: int
     with_facts: int
     facts_present: int
+    too_slow: int
     errors: int
     median_seconds: float
     p95_seconds: float
@@ -92,9 +99,11 @@ def _case(raw: dict) -> Case:
     return Case(raw["id"], raw["category"], raw["question"], raw["found"], facts, tuple(raw.get("forbidden", ())))
 
 
-def score(case: Case, observation: Observation) -> Result:
+def score(case: Case, observation: Observation, time_limit: float | None = AGENT_WAIT_SECONDS) -> Result:
     if observation.error:
         return Result(case, observation, ERROR, (observation.error,))
+    if time_limit is not None and observation.seconds > time_limit:
+        return Result(case, observation, TOO_SLOW, (f"{observation.seconds:.1f} s > {time_limit:g} s",))
     if observation.found != case.found:
         return Result(case, observation, DECLINED if case.found else WRONG_ANSWER)
     present = tuple(text for text in case.forbidden if _contains(observation.text, text))
@@ -123,6 +132,7 @@ def summarize(results: list[Result]) -> Summary:
         declined=sum(not r.observation.found for r in uncovered),
         with_facts=len(with_facts),
         facts_present=sum(r.verdict != MISSING_FACT for r in with_facts),
+        too_slow=sum(r.verdict == TOO_SLOW for r in results),
         errors=sum(r.verdict == ERROR for r in results),
         median_seconds=statistics.median(times) if times else 0.0,
         p95_seconds=_percentile(times, 0.95),
@@ -130,8 +140,13 @@ def summarize(results: list[Result]) -> Summary:
 
 
 def format_report(results: list[Result], summary: Summary, show_answers: bool = False) -> str:
+    """One line per answer; with repeated runs, only the failed ones unless show_answers,
+    followed by how often each question passed."""
+    repeated = max(Counter(r.case.id for r in results).values(), default=0) > 1
     lines = []
     for result in results:
+        if repeated and result.passed and not show_answers:
+            continue
         observation = result.observation
         mark = "ok  " if result.passed else "FAIL"
         reply = "answered" if observation.found else "declined"
@@ -152,12 +167,40 @@ def format_report(results: list[Result], summary: Summary, show_answers: bool = 
         f"declined when not     {_ratio(summary.declined, summary.uncovered)}",
         f"wrong answers         {len(wrong)}{'  ' + ', '.join(wrong) if wrong else ''}",
         f"facts present         {_ratio(summary.facts_present, summary.with_facts)}",
+        f"too slow              {summary.too_slow}",
         f"errors                {summary.errors}",
         f"latency               median {summary.median_seconds * 1000:.0f} ms, "
         f"p95 {summary.p95_seconds * 1000:.0f} ms",
     ]
     lines += _distance_lines(results)
+    if repeated:
+        lines += _repeat_lines(results)
     return "\n".join(lines)
+
+
+def pass_counts(results: list[Result]) -> dict[str, tuple[int, int]]:
+    """For each question, in the order first asked: (runs passed, runs)."""
+    counts: dict[str, tuple[int, int]] = {}
+    for result in results:
+        passed, runs = counts.get(result.case.id, (0, 0))
+        counts[result.case.id] = (passed + result.passed, runs + 1)
+    return counts
+
+
+def _repeat_lines(results: list[Result]) -> list[str]:
+    """Which questions passed every run, some runs (flaky) or none."""
+    counts = pass_counts(results)
+    flaky = [(id_, p, n) for id_, (p, n) in counts.items() if 0 < p < n]
+    failing = [(id_, p, n) for id_, (p, n) in counts.items() if p == 0]
+    steady = len(counts) - len(flaky) - len(failing)
+    lines = [
+        "",
+        f"passed every run      {steady}/{len(counts)}",
+        f"flaky                 {len(flaky)}",
+        f"failed every run      {len(failing)}",
+    ]
+    lines += [f"  {id_:<24} passed {p}/{n}" for id_, p, n in flaky + failing]
+    return lines
 
 
 def _distance_lines(results: list[Result]) -> list[str]:
@@ -187,8 +230,20 @@ def _percentile(sorted_values: list[float], fraction: float) -> float:
 
 
 def _contains(text: str, wanted: str) -> bool:
-    return _letters_and_digits(wanted) in _letters_and_digits(text)
+    """Whether wanted appears in text as whole words, ignoring case and punctuation, so "75"
+    matches "$75." but not "$175", and "six" doesn't match "sixty". The last word may take a
+    plural ending: "badge" matches "badges"."""
+    words, wanted_words = _words(text), _words(wanted)
+    if not wanted_words:
+        return False
+    *head, last = wanted_words
+    endings = {last, last + "s", last + "es"}
+    size = len(wanted_words)
+    return any(
+        words[i : i + size - 1] == head and words[i + size - 1] in endings for i in range(len(words) - size + 1)
+    )
 
 
-def _letters_and_digits(text: str) -> str:
-    return re.sub(r"[\W_]", "", text.casefold())
+def _words(text: str) -> list[str]:
+    # Thousands separators would otherwise split "1,200" into "1" and "200".
+    return re.findall(r"\w+", re.sub(r"(?<=\d),(?=\d{3}\b)", "", text.casefold()))

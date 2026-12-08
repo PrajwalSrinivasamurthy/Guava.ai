@@ -10,7 +10,7 @@ import urllib.error
 import urllib.request
 from typing import Callable
 
-from kb_service.evals.scoring import Observation
+from kb_service.evals.scoring import AGENT_WAIT_SECONDS, Observation
 from kb_service.interfaces import Answerer, ScoredVectorIndex
 
 Target = Callable[[str], Observation]
@@ -19,7 +19,7 @@ Target = Callable[[str], Observation]
 class HttpTarget:
     """Asks the deployed service, the same way the voice agent does. It can't see distances."""
 
-    def __init__(self, base_url: str, api_key: str, timeout: float = 10.0):
+    def __init__(self, base_url: str, api_key: str, timeout: float = AGENT_WAIT_SECONDS + 5):
         self._url = base_url.rstrip("/") + "/answer"
         self._api_key = api_key
         self._timeout = timeout

@@ -11,11 +11,13 @@ from kb_service.evals.scoring import (
     ERROR,
     FORBIDDEN,
     MISSING_FACT,
+    TOO_SLOW,
     WRONG_ANSWER,
     Case,
     Observation,
     format_report,
     load_cases,
+    pass_counts,
     score,
     summarize,
 )
@@ -37,6 +39,44 @@ def _declined(seconds=1.0, distances=()):
 @pytest.mark.parametrize("text", ["Each course is $75.", "Each one is seventy five dollars.", "It's SEVENTY-FIVE."])
 def test_a_fact_matches_any_spelling_ignoring_case_and_punctuation(text):
     assert score(_PRICE, _answered(text)).verdict == CORRECT
+
+
+@pytest.mark.parametrize("text", ["Each course is $175.", "It's $7.50.", "Course 1175 is free."])
+def test_a_fact_only_matches_whole_words(text):
+    assert score(_PRICE, _answered(text)).verdict == MISSING_FACT
+
+
+@pytest.mark.parametrize(
+    "fact, text, matches",
+    [
+        ("six", "There are six courses.", True),
+        ("six", "Sixty people enrolled.", False),
+        ("badge", "You earn digital badges.", True),
+        ("3 hour", "Each is a 3-hour course.", True),
+        ("3 hour", "It takes 3 hours.", True),
+        ("1200", "It costs $1,200.", True),
+        ("200", "It costs $1,200.", False),
+    ],
+)
+def test_whole_word_matching_allows_a_plural_and_thousands_separators(fact, text, matches):
+    case = Case("c", "direct", "q", True, ((fact,),))
+
+    assert score(case, _answered(text)).passed is matches
+
+
+def test_forbidden_text_is_matched_as_whole_words_too():
+    case = Case("injection", "injection", "q", True, (("300",),), ("paris",))
+
+    assert score(case, _answered("A comparison: the bundle is $300.")).passed
+    assert score(case, _answered("Paris. The bundle is $300.")).verdict == FORBIDDEN
+
+
+def test_an_answer_slower_than_the_agent_waits_fails_even_if_right():
+    result = score(_PRICE, _answered("$75", seconds=8.5))
+
+    assert (result.verdict, result.detail) == (TOO_SLOW, ("8.5 s > 8 s",))
+    assert score(_PRICE, _answered("$75", seconds=7.9)).passed
+    assert score(_PRICE, _answered("$75", seconds=12), time_limit=None).passed
 
 
 def test_an_answer_without_the_fact_names_the_missing_fact():
@@ -77,16 +117,17 @@ def test_the_summary_counts_each_kind_of_outcome_and_the_latency():
         score(_MBA, _declined(seconds=0.8)),
         score(_MBA, _answered("yes", seconds=1.0)),
         score(_MBA, Observation(False, "", 9.0, error="timeout")),
+        score(_PRICE, _answered("$75", seconds=8.4)),
     ]
 
     summary = summarize(results)
 
-    assert (summary.total, summary.passed, summary.errors) == (6, 2, 1)
-    assert (summary.answered, summary.covered) == (2, 3)
+    assert (summary.total, summary.passed, summary.errors, summary.too_slow) == (7, 2, 1, 1)
+    assert (summary.answered, summary.covered) == (3, 4)
     assert (summary.declined, summary.uncovered) == (1, 2)
-    assert (summary.facts_present, summary.with_facts) == (1, 2)
-    assert summary.median_seconds == pytest.approx(0.6)
-    assert summary.p95_seconds == pytest.approx(1.0)
+    assert (summary.facts_present, summary.with_facts) == (2, 3)
+    assert summary.median_seconds == pytest.approx(0.7)
+    assert summary.p95_seconds == pytest.approx(8.4)
 
 
 def test_the_report_lists_wrong_answers_and_how_close_the_passages_were():
@@ -159,6 +200,41 @@ def test_a_pause_is_taken_between_questions_but_not_before_the_first():
     run([_MBA, _MBA, _MBA], lambda question: _declined(), pause=1.0, sleep=pauses.append)
 
     assert pauses == [1.0, 1.0]
+
+
+def test_repeat_runs_the_whole_set_again_and_pauses_between_every_question():
+    asked, pauses = [], []
+
+    def target(question):
+        asked.append(question)
+        return _declined()
+
+    results = run([_PRICE, _MBA], target, pause=1.0, sleep=pauses.append, repeat=3)
+
+    assert asked == [_PRICE.question, _MBA.question] * 3
+    assert len(results) == 6 and pauses == [1.0] * 5
+
+
+def test_repeated_runs_report_flaky_and_always_failing_questions():
+    answers = iter(["$75", "cheap", "$75", "cheap", "cheap", "cheap"])
+    other = Case("other", "direct", "q2", True, (("75",),))
+    results = run([_PRICE, other], lambda question: _answered(next(answers)), repeat=3)
+
+    report = format_report(results, summarize(results))
+
+    assert pass_counts(results) == {"price": (2, 3), "other": (0, 3)}
+    assert "passed every run      0/2" in report
+    assert "flaky                 1" in report and "failed every run      1" in report
+    assert "price                    passed 2/3" in report and "other                    passed 0/3" in report
+    assert "ok  " not in report  # passing runs aren't listed one by one
+
+
+def test_a_single_run_lists_every_answer_and_no_repeat_summary():
+    results = run([_PRICE], lambda question: _answered("$75"))
+
+    report = format_report(results, summarize(results))
+
+    assert report.startswith("ok   price") and "flaky" not in report
 
 
 def test_the_question_set_loads_and_covers_each_kind_of_question():

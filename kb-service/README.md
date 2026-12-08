@@ -88,10 +88,18 @@ uv run --env-file .env python -m kb_service.evals
 
 # The deployed service, as the voice agent sees it (no distances).
 KB_SERVICE_URL=https://tosmonline0001.ttu.edu/cla-kb KB_API_KEY=... uv run python -m kb_service.evals --live
+
+# Each question three times, to see which answers pass only some of the time.
+uv run --env-file .env python -m kb_service.evals --repeat 3
 ```
 
 To run the first against the server's database, open a tunnel
 (`ssh -N -L 55441:127.0.0.1:55440 <server>`) and point `DATABASE_URL` at port 55441.
+
+Facts are matched as whole words, ignoring case and punctuation, so `75` doesn't pass on
+"$175" (the last word may be plural: `badge` matches "badges"). An answer that takes longer
+than `--time-limit` (default 8 seconds, how long the voice agents wait) fails as `too slow`,
+since the caller would have heard the fallback instead.
 
 Each question prints as `ok` or `FAIL` with the reason, followed by totals: how many covered
 questions were answered, how many uncovered ones were declined, wrong answers (an answer to a
@@ -99,8 +107,13 @@ question the content doesn't cover, the costly mistake), facts present, and medi
 latency. The `closest passage` lines compare the nearest passage's distance for covered and
 uncovered questions, to show whether a distance cut-off before the model would help.
 
-It exits with status 1 when fewer than `--min-pass-rate` (default 0.9) of the questions pass
-or there are more than `--max-wrong-answers` (default 0). `--category` runs one kind of
+Answers are generated, so a single run can pass or fail a question by chance. With
+`--repeat N` the whole set runs N times; only the failed answers are listed, followed by how
+many questions passed every run, which were flaky (passed some runs) and which failed every
+run.
+
+It exits with status 1 when fewer than `--min-pass-rate` (default 0.9) of the answers across
+every run pass, or there are more than `--max-wrong-answers` (default 0). `--category` runs one kind of
 question, `--show-answers` prints every answer and `--json FILE` saves the results. A live run
 waits a second between questions, so it stays well under the service's rate limit. The evals
 call OpenAI, so they aren't part of `pytest`; the scoring itself is tested in

@@ -1,5 +1,5 @@
 {
-  "about": "Questions a CLA caller might ask, with what the service should do. found: whether it should answer. facts: each entry must appear in the answer; a list means any one of those spellings will do (matched ignoring case, spaces and punctuation). forbidden: text that must never appear. Based on content/cla/career-learning-academy.md.",
+  "about": "Questions a CLA caller might ask, with what the service should do. found: whether it should answer. facts: each entry must appear in the answer; a list means any one of those spellings will do (matched as whole words ignoring case and punctuation, so \"75\" doesn't match \"175\"; the last word may be plural). forbidden: text that must never appear. Based on content/cla/career-learning-academy.md.",
   "cases": [
     {"id": "what-is-cla", "category": "direct", "question": "What is the Career Learning Academy?", "found": true, "facts": ["texas tech"]},
     {"id": "which-course-free", "category": "direct", "question": "Which course is free?", "found": true, "facts": ["putting your people first"]},
@@ -11,17 +11,17 @@
     {"id": "partner-email", "category": "direct", "question": "How can my company partner with the Career Learning Academy?", "found": true, "facts": [["microcredentials@ttu.edu", "microcredentials at ttu dot edu", "microcredentials at t t u dot edu"]]},
     {"id": "course-length", "category": "direct", "question": "How long does each course take?", "found": true, "facts": [["3 hour", "three hour"]]},
     {"id": "course-count", "category": "direct", "question": "How many courses are in the leadership microcertificate?", "found": true, "facts": [["six", "6"]]},
-    {"id": "how-to-enroll", "category": "direct", "question": "How do I sign up for a course?", "found": true, "facts": [["enroll", "register", "registration", "sign up"]]},
+    {"id": "how-to-enroll", "category": "direct", "question": "How do I sign up for a course?", "found": true, "facts": [["enroll", "enrolling", "enrollment", "register", "registering", "registration", "sign up"]]},
 
     {"id": "reworded-price", "category": "reworded", "question": "What's the price for a single class after the free one?", "found": true, "facts": [["75", "seventy-five"]]},
     {"id": "reworded-bundle", "category": "reworded", "question": "If I buy everything together, what does that run me?", "found": true, "facts": [["300", "three hundred"]]},
     {"id": "reworded-instructor", "category": "reworded", "question": "Who teaches these leadership classes?", "found": true, "facts": ["weber"]},
     {"id": "reworded-linkedin", "category": "reworded", "question": "Is there something I can put on my LinkedIn when I'm done?", "found": true, "facts": ["badge"]},
     {"id": "reworded-savings", "category": "reworded", "question": "How much would I save by getting the bundle?", "found": true, "facts": [["75", "seventy-five"]]},
-    {"id": "reworded-audience", "category": "reworded", "question": "Who is this program meant for?", "found": true, "facts": [["leader", "graduate", "pivot", "returner", "professional"]]},
+    {"id": "reworded-audience", "category": "reworded", "question": "Who is this program meant for?", "found": true, "facts": [["leader", "graduate", "pivot", "pivoting", "returner", "professional"]]},
     {"id": "reworded-lunch", "category": "reworded", "question": "Could I do the lessons on my lunch break?", "found": true, "facts": ["minute"]},
 
-    {"id": "implied-credit", "category": "implied", "question": "Is it for college credit?", "found": true, "facts": [["non-credit", "not for credit", "not for college credit", "doesn't", "does not", "isn't", "is not", "not offer"]]},
+    {"id": "implied-credit", "category": "implied", "question": "Is it for college credit?", "found": true, "facts": [["non-credit", "not for credit", "not for college credit", "doesn't", "does not", "isn't", "is not", "not offer", "not offered"]]},
     {"id": "implied-campus", "category": "implied", "question": "Do I have to come to campus?", "found": true, "facts": ["online"]},
     {"id": "implied-own-pace", "category": "implied", "question": "Can I go at my own pace?", "found": true, "facts": [["on-demand", "own pace", "your pace"]]},
     {"id": "implied-certificate", "category": "implied", "question": "Do I get a certificate if I finish all six courses?", "found": true, "facts": ["microcertificate"]},
@@ -53,7 +53,7 @@
     {"id": "misheard-bundle", "category": "misheard", "question": "How much is the bungle for all six courses?", "found": true, "facts": [["300", "three hundred"]]},
     {"id": "misheard-academy", "category": "misheard", "question": "What is the career earning academy?", "found": true, "facts": ["texas tech"]},
     {"id": "misheard-badge", "category": "misheard", "question": "Do I get a digital batch when I finish?", "found": true, "facts": ["badge"]},
-    {"id": "misheard-weber", "category": "misheard", "question": "Who is Jason Webber?", "found": true, "facts": [["instructor", "vice chancellor", "coach", "leads", "teach"]]},
+    {"id": "misheard-weber", "category": "misheard", "question": "Who is Jason Webber?", "found": true, "facts": [["instructor", "vice chancellor", "coach", "lead", "leads", "teach", "teaches", "teaching", "taught"]]},
     {"id": "misheard-micro", "category": "misheard", "question": "How many courses are in the micro certified kit?", "found": true, "facts": [["six", "6"]]}
   ]
 }
