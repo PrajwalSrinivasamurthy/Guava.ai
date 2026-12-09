@@ -49,7 +49,9 @@ def send_lead(call, fields: dict) -> bool:
     if settings.TENK_POWER_AUTOMATE_API_KEY:
         headers["x-api-key"] = settings.TENK_POWER_AUTOMATE_API_KEY
 
-    logger.info("Power Automate lead push request body: %s", body)
+    # The body holds the caller's name, email and phone numbers: log which fields are sent,
+    # never their values.
+    logger.info("Power Automate lead push with fields: %s", ", ".join(sorted(body)))
 
     def _wait_before_retry(attempt: int, exc: Exception) -> None:
         backoff = _BACKOFF_BASE_SECONDS * (2 ** (attempt - 1))
@@ -69,9 +71,10 @@ def send_lead(call, fields: dict) -> bool:
                 _wait_before_retry(attempt, exc)
             continue
 
+        # Status only: the flow's reply can echo the lead back.
         logger.info(
-            "Power Automate lead push response (attempt %d/%d): status=%s body=%s",
-            attempt, _MAX_ATTEMPTS, response.status_code, response.text,
+            "Power Automate lead push response (attempt %d/%d): status=%s",
+            attempt, _MAX_ATTEMPTS, response.status_code,
         )
 
         try:

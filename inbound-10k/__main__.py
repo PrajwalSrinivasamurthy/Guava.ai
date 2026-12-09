@@ -252,6 +252,8 @@ def _start_enrollment(call: guava.Call):
     )
 
 
+_CONTACT_FIELD_KEYS = ("first_name", "last_name", "phone_number", "email")
+
 _ENROLL_FIELD_KEYS = (
     "marketing_source", "enrollment_interested", "first_name", "last_name", "phone_number",
     "email", "contact_preference", "college_credits", "location", "willing_to_travel",
@@ -306,10 +308,9 @@ def on_session_end(call: guava.Call, event: BotSessionEnded):
         "transfer_destination": dest.grace_outcome if dest else None,
         "outcome": call.get_field("outcome"),
         "enrollment_interested": call.get_field("enrollment_interested"),
-        "first_name": call.get_field("first_name"),
-        "last_name": call.get_field("last_name"),
-        "phone_number": call.get_field("phone_number"),
-        "email": call.get_field("email"),
+        # Whether contact details were collected, never the details themselves: they went to
+        # Power Automate and don't belong in the logs.
+        "contact_details_collected": sorted(key for key in _CONTACT_FIELD_KEYS if call.get_field(key)),
         "contact_preference": call.get_field("contact_preference"),
         "start_timing": call.get_field("start_timing"),
         "college_credits": call.get_field("college_credits"),
