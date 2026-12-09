@@ -80,7 +80,8 @@ Without `KB_NAMES` the service has one knowledge base, set by `ORGANIZATION_NAME
 `KB_API_KEY_HASHES` and the `kb_chunks` table, as before. To move an existing setup over,
 keep its data and key by naming it with `KB_<NAME>_TABLE=kb_chunks` and its current hashes.
 Make a key for a knowledge base with `python -m kb_service.keys --key-file F --kb grad`,
-which prints the line to add.
+which prints the line to add. The service won't start while a knowledge base has no key
+hashes, and it logs a warning at startup for any knowledge base whose table is still empty.
 
 ## Running the service
 
