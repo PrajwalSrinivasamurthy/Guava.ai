@@ -38,7 +38,6 @@ logger = logging.getLogger(__name__)
 # config_sheet.apply_numbers() once at import; now re-applied on every poll too.
 _NUMBER_MAPPING = {
     "LIVE_NUMBER": "k12_live",
-    "ELEVENLABS_NUMBER": "k12_elevenlabs",
 }
 
 _NAMESPACE = "texas-tech-k12"

@@ -1,5 +1,44 @@
 # K12 — Expected Behavior
 
+## Call flow
+
+Every call is answered by this agent: there is no hand-off to a virtual assistant. The task
+is `assist` and its field is `outcome`.
+
+Open hours: greeting, then the caller asks any number of questions until they pick one of
+two outcomes.
+
+| Outcome | Result | Destination |
+|---|---|---|
+| Transfer to a person (asked for a person, the team or a representative) | `End - Route to K12` | `LIVE_NUMBER` (`+18067427101`) |
+| No more questions | goodbye, hang up | none |
+
+After hours: same, with these outcomes.
+
+| Outcome | Result | Destination |
+|---|---|---|
+| Leave a voicemail (also when they ask to speak with someone) | `End - Route to TTU K12 (voicemail)` | `LIVE_NUMBER` (`+18067427101`) |
+| Receive a text message (only offered when `K12_SERVICENOW_PORTAL_URL` and `K12_RFI_FORM_URL` are both set) | asks whether they're a current student, texts the information form on a clear no and the service portal otherwise, hangs up | none |
+| No more questions | goodbye, hang up | none |
+
+A transfer is announced as "our team". An unrecognized outcome goes to `LIVE_NUMBER`, and a
+destination with no number configured ends the call with a follow-up message. An outcome
+that is missing when the task completes is logged as a warning and goes to `LIVE_NUMBER`.
+
+Questions go to `kb-service` when `KB_SERVICE_URL` and `KB_API_KEY` are set and
+`KB_ENABLED` isn't `false`; otherwise they're answered from the FAQ sheet. The answer is
+spoken when there is one. When there's none, or the service can't be reached in time, the
+agent says: "I'm sorry, I don't have an answer for that. I can transfer you to our team, or
+you can ask me something else." After hours it offers a voicemail instead of the transfer.
+Question text is never logged: the agent doesn't log it, and `privacy.py` redacts the line
+the Guava SDK writes.
+
+## Legacy playbooks (replaced)
+
+What the legacy system specified before this agent, kept for reference. Its virtual
+assistant outcomes (Ava, the ElevenLabs number) are no longer used: the agent answers
+questions in the call, and every transfer goes to a person.
+
 Traced from the legacy platform's two playbooks, "K12 Initial + EL (Production)" and
 "K12 AH + EL (Production)". Every page-to-page link traced from each playbook's
 `start_page_id` to a terminal outcome. Not cross-checked against any Guava reimplementation.
@@ -8,7 +47,7 @@ Destination addresses:
 - **TTU K12** (live queue) — `+18067427101`
 - **ElevenLabs** ("Ava"/"Ava") — `+18884178511`
 
-## Open Hours (playbook: "K12 Initial + EL (Production)")
+### Open Hours (playbook: "K12 Initial + EL (Production)")
 
 Entry: `start_page_id` (Placeholder, `742f89079ecd`) → unconditional → "Time of Day" formula
 (`710e5035a29d313a`, connector "Time of Day (Holidays/Weekend)", checks `working_hours == "open"`).
@@ -31,7 +70,7 @@ Entry: `start_page_id` (Placeholder, `742f89079ecd`) → unconditional → "Time
 That's the entire daytime tree — exactly 2 reachable terminal outcomes, both a direct transfer, no
 other branching.
 
-## After Hours (playbook: "K12 AH + EL (Production)")
+### After Hours (playbook: "K12 AH + EL (Production)")
 
 Entry: `start_page_id` (`fbefd049a4cc2373`, "New Logic Page", formula, connector "Time of Day
 (Holidays/Weekend)", checks `holiday_status == "closed"`).
@@ -92,7 +131,7 @@ send a text message to the number you are calling from." → unconditional → p
   the next 24 business hours."* → unconditional → same `71aabafe1739a4c6` ("End"), outcome
   **`End - Hangup`**. **No phone transfer here either.**
 
-### Summary of AH reachable outcomes
+#### Summary of AH reachable outcomes
 
 | Outcome | Destination | How many of the 7 Initial-Inquiry choices lead here |
 |---|---|---|
@@ -105,7 +144,7 @@ This matches the AH-bot's `outcome_keys` exactly: `["End - Hangup", "End - Route
 `default_route` for the AH bot is also `End - Route to TTU K12` (i.e. if nothing else matches, default
 to the live-transfer/voicemail number).
 
-## Notes
+### Notes
 
 - Page `37ab066f4e8b29d3` ("Placeholder", in the AH playbook) links back to the playbook's own
   `start_page_id` (`fbefd049a4cc2373`), but **nothing in the traced flow links to
