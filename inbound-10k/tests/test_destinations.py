@@ -1,5 +1,5 @@
 """One test per named Grace destination (including the no-transfer enrollment path), plus the
-hours-gate and greeting guardrails.
+greeting guardrails.
 
 See destinations.py. Parametrization iterates destinations._routes() directly so this
 list can never drift from the routing table.
@@ -7,6 +7,7 @@ list can never drift from the routing table.
 
 import pytest
 
+import assist
 import destinations
 import live_config
 import settings
@@ -43,37 +44,42 @@ def _set_task_commands(call, task_id=None):
 
 
 @pytest.mark.parametrize(
-    "next_step,expected",
+    "outcome,expected",
     [(k, v) for k, v in _ROUTES.items() if v.number is not None],
     ids=[dest.grace_outcome for dest in _ROUTES.values() if dest.number is not None],
 )
-def test_route_reaches_its_grace_destination(app, call, next_step, expected):
-    call.set_field("next_step", next_step)
+def test_outcome_reaches_its_grace_destination(app, call, outcome, expected):
+    call.set_field("outcome", outcome)
 
-    app.on_route_complete(call)
+    app.on_assist_complete(call)
 
     assert _transfer_numbers(call)[-1] == expected.number
 
 
 @pytest.mark.parametrize(
-    "next_step,expected",
+    "outcome,expected",
     [(k, v) for k, v in _ROUTES.items() if v.number is not None],
     ids=[dest.grace_outcome for dest in _ROUTES.values() if dest.number is not None],
 )
-def test_transfer_message_carries_an_immediacy_directive(app, call, next_step, expected):
-    call.set_field("next_step", next_step)
+def test_transfer_message_carries_an_immediacy_directive(app, call, outcome, expected):
+    call.set_field("outcome", outcome)
 
-    app.on_route_complete(call)
+    app.on_assist_complete(call)
 
     xfer = _transfers(call)[-1]
     assert xfer.soft_transfer is True
     assert _ends_with_transfer_directive(xfer.transfer_message), xfer.transfer_message
 
 
-def test_enrollment_path_never_transfers_and_starts_the_enroll_task(app, call):
-    call.set_field("next_step", "Enroll in the program")
+def test_enrollment_path_never_transfers_and_starts_the_enroll_task(app):
+    from guava.testing import MockCall
 
-    app.on_route_complete(call)
+    app.settings.FORCE_HOURS = "after"
+    call = MockCall()
+    app.on_call_start(call)
+    call.set_field("outcome", assist.ENROLL)
+
+    app.on_assist_complete(call)
 
     assert _transfer_numbers(call) == []
     assert len(_set_task_commands(call, task_id="enroll")) == 1
@@ -177,60 +183,51 @@ def test_send_lead_returns_false_without_raising_on_failure(app, monkeypatch):
     assert app.power_automate.send_lead(MockCall(), {}) is False
 
 
-def test_unrecognized_next_step_falls_back_to_live_queue(app, call):
-    """next_step is a fixed-choice field, but the model isn't guaranteed to return an
+def test_unrecognized_outcome_falls_back_to_live_queue(app, call):
+    """outcome is a fixed-choice field, but the model isn't guaranteed to return an
     exact match — garbled free text should route to a human instead of crashing the
     call-handling callback with an AttributeError on a None destination."""
-    call.set_field("next_step", "some unexpected free-text value")
+    call.set_field("outcome", "some unexpected free-text value")
 
-    app.on_route_complete(call)
+    app.on_assist_complete(call)
 
     assert _transfer_numbers(call)[-1] == _FALLBACK.number
 
 
 def test_fallback_transfer_message_carries_an_immediacy_directive(app, call):
-    call.set_field("next_step", "some unexpected free-text value")
+    call.set_field("outcome", "some unexpected free-text value")
 
-    app.on_route_complete(call)
+    app.on_assist_complete(call)
 
     xfer = _transfers(call)[-1]
     assert xfer.soft_transfer is True
     assert _ends_with_transfer_directive(xfer.transfer_message), xfer.transfer_message
 
 
-def _next_step_field(call):
-    task = next(c for c in call._command_queue if type(c).__name__ == "SetTaskCommand" and c.task_id == "route")
-    return next(item for item in task.action_items if getattr(item, "key", None) == "next_step")
+def test_no_route_reaches_a_virtual_assistant():
+    """Every transfer goes to a person: no destination is the old virtual assistant line."""
+    assert not any(
+        "assistant" in (dest.label or "") or "ElevenLabs" in dest.grace_outcome
+        for dest in [*_ROUTES.values(), _FALLBACK]
+    )
+    assert "+18889707775" not in [dest.number for dest in [*_ROUTES.values(), _FALLBACK]]  # the old ElevenLabs line
+    assert set(_NUMBERS) == {"LIVE_NUMBER"}
+    assert not any("eleven" in key for key in live_config._NUMBER_MAPPING.values())
+    assert not hasattr(settings, "ELEVENLABS_NUMBER")
 
 
-def test_hours_gate_offers_live_agent_choices_when_open(app):
-    from guava.testing import MockCall
-
-    app.settings.FORCE_HOURS = "open"
-    mock = MockCall()
-    app.on_call_start(mock)
-
-    assert set(_next_step_field(mock).choices) == {"Be connected to our virtual assistant", "Be transferred to a queue to talk to a person"}
-
-
-def test_hours_gate_offers_after_hours_choices_when_closed(app):
-    from guava.testing import MockCall
-
-    app.settings.FORCE_HOURS = "after"
-    mock = MockCall()
-    app.on_call_start(mock)
-
-    assert set(_next_step_field(mock).choices) == {"General information", "Enroll in the program", "Leave a voicemail"}
+def test_every_route_is_an_assist_outcome():
+    assert set(_ROUTES) == {assist.TRANSFER, assist.VOICEMAIL, assist.ENROLL}
 
 
 def test_greeting_is_the_first_checklist_item(call):
-    task = next(c for c in call._command_queue if type(c).__name__ == "SetTaskCommand" and c.task_id == "route")
+    task = next(c for c in call._command_queue if type(c).__name__ == "SetTaskCommand" and c.task_id == "assist")
     assert task.action_items[0].item_type == "say"
     assert task.action_items[0].key == "greeting"
 
 
 def _greeting_say(call):
-    task = next(c for c in call._command_queue if type(c).__name__ == "SetTaskCommand" and c.task_id == "route")
+    task = next(c for c in call._command_queue if type(c).__name__ == "SetTaskCommand" and c.task_id == "assist")
     return next(item for item in task.action_items if getattr(item, "key", None) == "greeting")
 
 
@@ -271,7 +268,7 @@ def test_checklist_never_has_two_consecutive_says(app):
             app.settings.FORCE_HOLIDAY_NAME = holiday
             mock = MockCall()
             app.on_call_start(mock)
-            task = next(c for c in mock._command_queue if type(c).__name__ == "SetTaskCommand" and c.task_id == "route")
+            task = next(c for c in mock._command_queue if type(c).__name__ == "SetTaskCommand" and c.task_id == "assist")
             says = [item for item in task.action_items if getattr(item, "item_type", None) == "say"]
             assert len(says) == 1, f"expected exactly one Say (hours={hours!r}, holiday={holiday!r}), got {says}"
     finally:
@@ -289,8 +286,8 @@ def test_routes_reread_numbers_after_a_live_config_refresh(app, call, monkeypatc
         app.live_config, "_current",
         app.live_config.LiveConfig(document_qa=current.document_qa, numbers=changed_numbers),
     )
-    call.set_field("next_step", "Be transferred to a queue to talk to a person")
+    call.set_field("outcome", assist.TRANSFER)
 
-    app.on_route_complete(call)
+    app.on_assist_complete(call)
 
     assert _transfer_numbers(call)[-1] == "+19995550100"

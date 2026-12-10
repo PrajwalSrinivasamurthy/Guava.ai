@@ -2,6 +2,7 @@ import json
 import logging
 import os
 import sys
+import threading
 import time
 from datetime import datetime
 
@@ -16,29 +17,42 @@ import settings
 
 # Builds the first FAQ + phone-number snapshot (cache-only — never blocks startup on
 # a Sheets outage) BEFORE destinations.py builds its routing table below, so it has
-# settings.LIVE_NUMBER / settings.ELEVENLABS_NUMBER applied on the first read too.
+# settings.LIVE_NUMBER applied on the first read too.
 # live_config.start_poller() (below, in __main__) re-runs this every
 # settings.CONFIG_POLL_SECONDS so later sheet edits show up without a redeploy.
 live_config.init()
 
+import assist
 import destinations
+import kb_client
 import power_automate
+import privacy
 from utils import holiday_name, is_open
 
 logger = logging.getLogger("texas_tech.inbound_10k")
+privacy.install()
 
 # .env/.env.example name this GUAVA_LOCAL_API_KEY; the SDK's Client (constructed below,
 # inside guava.Agent.__init__) only ever reads GUAVA_API_KEY — mirror it across first.
 if os.environ.get("GUAVA_LOCAL_API_KEY") and not os.environ.get("GUAVA_API_KEY"):
     os.environ["GUAVA_API_KEY"] = os.environ["GUAVA_LOCAL_API_KEY"]
 
+# Present when the knowledge service is configured. Without it, questions are answered
+# from the FAQ sheet (live_config's DocumentQA) instead.
+kb = (
+    kb_client.KbClient(settings.KB_SERVICE_URL, settings.KB_API_KEY, settings.KB_TIMEOUT_SECONDS)
+    if settings.KB_ENABLED and settings.KB_SERVICE_URL and settings.KB_API_KEY
+    else None
+)
+
 agent = guava.Agent(
     name=settings.AGENT_NAME,
     organization=settings.ORGANIZATION_NAME,
     purpose=(
-        "You are the phone agent for Texas Tech's 10K Degree Completion Program "
-        "(DFW / Fort Worth / El Paso). Help callers reach the right place, or capture "
-        "their enrollment interest when a live team member isn't available."
+        "You are the phone assistant for Texas Tech's 10K Degree Completion Program "
+        "(DFW / Fort Worth / El Paso). Answer callers' questions about it, connect them to "
+        "our team when they ask for a person, and capture their enrollment interest when a "
+        "live team member isn't available."
     ),
     voice=settings.AGENT_VOICE,
     pronunciations=settings.PRONUNCIATIONS,
@@ -56,82 +70,59 @@ def on_call_start(call: guava.Call):
         "format, and related questions.",
     )
 
+    if kb is not None:
+        # Open the connection to the knowledge service while the greeting plays.
+        threading.Thread(target=kb.warm, name="kb-warm", daemon=True).start()
+    _start_assist_task(call)
+
+
+def _start_assist_task(call: guava.Call):
     open_now = is_open()
 
-    greeting = (
-        f"Thank you for calling {settings.ORGANIZATION_NAME}! My name is "
-        f"{settings.AGENT_NAME}, your virtual assistant. Please note that this "
-        "call may be recorded."
-    )
-
-    if open_now:
-        next_step_field = guava.Field(
-            key="next_step",
-            field_type="multiple_choice",
-            choices=["Be connected to our virtual assistant", "Be transferred to a queue to talk to a person"],
-            description=(
-                "Ask whether they'd like to be connected to our virtual assistant "
-                "or transferred to a queue to talk to a person. If they ask to be "
-                "'transferred' but name the virtual assistant, Ava, the AI, or the "
-                "bot, that still means the virtual assistant choice — only pick the "
-                "queue/person choice when they want a human with no such mention."
-            ),
-        )
-    else:
-        # Scripted (not model-phrased) so the three options are always spoken verbatim —
-        # a generative Field description left this to the model's discretion, and it would
-        # sometimes ask an open "how can I help?" without ever stating the choices. Folded
-        # into the single greeting Say rather than a second back-to-back Say item — the
-        # checklist should never have two consecutive Say items.
-        holiday = holiday_name()
-        if holiday:
-            greeting += (
-                f" Our offices are currently closed in observance of {holiday}. If you "
-                "have any questions, I can connect you with our virtual assistant, help "
-                "you enroll in the program, or take a voicemail for the team."
-            )
-        else:
-            greeting += (
-                " Our offices are currently closed — representatives will be available "
-                "during business hours. If you have any questions, I can connect you "
-                "with our virtual assistant, help you enroll in the program, or take a "
-                "voicemail for the team."
-            )
-        next_step_field = guava.Field(
-            key="next_step",
-            field_type="multiple_choice",
-            choices=["General information", "Enroll in the program", "Leave a voicemail"],
-            description=(
-                "Ask what they'd like to do. If they ask to be transferred to (or "
-                "just to talk to) the virtual assistant, Ava, the AI, or the bot, "
-                "that's 'General information'."
-            ),
-        )
-
-    checklist = [
-        guava.Say(greeting, key="greeting"),
-        next_step_field,
-        "This task is now complete once you know what they need.",
-    ]
-
     call.set_task(
-        "route",
-        objective="Figure out what the caller needs, then hand off accordingly.",
-        checklist=checklist,
-        completion_criteria="Complete once next_step is known.",
+        "assist",
+        objective=(
+            f"Answer the caller's questions about {settings.ORGANIZATION_NAME}. If they want "
+            "a person or to enroll, hand off; if they have no more questions, wrap up."
+        ),
+        checklist=[
+            guava.Say(assist.greeting(open_now, None if open_now else holiday_name()), key="greeting"),
+            assist.outcome_field(open_now),
+            "Keep answering questions. This task is complete only once the caller asks for a person, "
+            "wants to enroll, or says they're finished; don't ask whether they have more questions "
+            "after each answer.",
+        ],
+        completion_criteria="Complete once the caller has said they want a person, want to enroll, or are finished.",
     )
 
 
-@agent.on_task_complete("route")
-def on_route_complete(call: guava.Call):
-    next_step = call.get_field("next_step")
-    logger.info("Route choice (session: %s): %r", call.id, next_step)
+@agent.on_task_complete("assist")
+def on_assist_complete(call: guava.Call):
+    outcome = call.get_field("outcome")
+    logger.info("Assist task complete (session: %s) outcome=%r", call.id, outcome)
 
-    if next_step == "Enroll in the program":
+    if outcome == assist.ENROLL:
         _start_enrollment(call)
+    elif outcome == assist.DONE:
+        call.hangup(final_instructions=f"Thank them for calling {settings.ORGANIZATION_NAME} and say goodbye.")
+    else:
+        # A task completed without a recorded choice goes to a person rather than ending the
+        # call; the warning shows how often that happens.
+        if not outcome:
+            logger.warning("Assist task completed without an outcome (session: %s); transferring.", call.id)
+        _transfer(call, outcome)
+
+
+def _transfer(call: guava.Call, choice: str | None):
+    dest = destinations.resolve(live_config.get().numbers, choice)
+    if not dest.number:
+        logger.warning("No number configured for %s (session: %s); not transferring.", dest.grace_outcome, call.id)
+        call.hangup(final_instructions=(
+            "Apologize that you can't connect them right now, let them know someone will "
+            "follow up, then say goodbye."
+        ))
         return
 
-    dest = destinations.resolve(live_config.get().numbers, next_step)
     call.transfer(
         dest.number,
         instructions=(
@@ -261,6 +252,8 @@ def _start_enrollment(call: guava.Call):
     )
 
 
+_CONTACT_FIELD_KEYS = ("first_name", "last_name", "phone_number", "email")
+
 _ENROLL_FIELD_KEYS = (
     "marketing_source", "enrollment_interested", "first_name", "last_name", "phone_number",
     "email", "contact_preference", "college_credits", "location", "willing_to_travel",
@@ -277,20 +270,34 @@ def on_enroll_complete(call: guava.Call):
 
 @agent.on_question
 def on_question(call: guava.Call, question: str) -> str:
-    logger.info("Question received: %s", question)
+    if kb is not None:
+        return _answer_from_kb(question)
+
     document_qa = live_config.get().document_qa
     if document_qa is not None:
         return document_qa.ask(question)
-    return (
-        "I'm not able to answer that right now — my knowledge base didn't load. "
-        f"I can still connect you to the right team at {settings.ORGANIZATION_NAME}."
-    )
+    return _fallback_message()
+
+
+def _answer_from_kb(question: str) -> str:
+    try:
+        answer = kb.ask(question)
+    except kb_client.KbUnavailable as error:
+        logger.warning("Knowledge service unavailable: %s", error)
+        return _fallback_message()
+    logger.info("Knowledge service answered found=%s", answer.found)
+    return answer.text if answer.found else _fallback_message()
+
+
+def _fallback_message() -> str:
+    return settings.KB_FALLBACK_MESSAGE if is_open() else settings.KB_FALLBACK_MESSAGE_AFTER_HOURS
 
 
 @agent.on_session_end
 def on_session_end(call: guava.Call, event: BotSessionEnded):
     transferred = event.termination_reason == "bot-transfer"
-    dest = destinations.resolve(live_config.get().numbers, call.get_field("next_step")) if transferred else None
+    choice = call.get_field("outcome")
+    dest = destinations.resolve(live_config.get().numbers, choice) if transferred else None
 
     result = {
         "timestamp": datetime.now().isoformat(),
@@ -299,12 +306,11 @@ def on_session_end(call: guava.Call, event: BotSessionEnded):
         "dnc": event.dnc,
         "transfer_number": dest.number if dest else None,
         "transfer_destination": dest.grace_outcome if dest else None,
-        "next_step": call.get_field("next_step"),
+        "outcome": call.get_field("outcome"),
         "enrollment_interested": call.get_field("enrollment_interested"),
-        "first_name": call.get_field("first_name"),
-        "last_name": call.get_field("last_name"),
-        "phone_number": call.get_field("phone_number"),
-        "email": call.get_field("email"),
+        # Whether contact details were collected, never the details themselves: they went to
+        # Power Automate and don't belong in the logs.
+        "contact_details_collected": sorted(key for key in _CONTACT_FIELD_KEYS if call.get_field(key)),
         "contact_preference": call.get_field("contact_preference"),
         "start_timing": call.get_field("start_timing"),
         "college_credits": call.get_field("college_credits"),
@@ -317,9 +323,9 @@ def on_session_end(call: guava.Call, event: BotSessionEnded):
     print(json.dumps(result, indent=2, default=str))
 
     logger.info(
-        "Session complete (session: %s) — next_step=%r enrollment_interested=%r termination=%s "
+        "Session complete (session: %s) — outcome=%r enrollment_interested=%r termination=%s "
         "transfer_destination=%r",
-        call.id, result["next_step"], result["enrollment_interested"], event.termination_reason,
+        call.id, result["outcome"], result["enrollment_interested"], event.termination_reason,
         result["transfer_destination"],
     )
 

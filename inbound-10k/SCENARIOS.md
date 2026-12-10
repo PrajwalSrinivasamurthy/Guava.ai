@@ -1,12 +1,60 @@
 # 10K Degree Completion — Expected Behavior
 
+## Call flow
+
+Every call is answered by this agent: there is no hand-off to a virtual assistant. The task
+is `assist` and its field is `outcome`.
+
+Open hours: greeting, then the caller asks any number of questions until they pick one of
+two outcomes. There is no enrollment funnel during open hours, matching the legacy
+playbook, where it is reachable only after hours: a caller who wants to enroll or apply is
+transferred to the team instead.
+
+| Outcome | Result | Destination |
+|---|---|---|
+| Transfer to a person (asked for a person, the team or a representative, or wants to enroll or apply) | `End - Transfer to Live Agent` | `LIVE_NUMBER` (`+18067420526`) |
+| No more questions | goodbye, hang up | none |
+
+The legacy export has no number for `End - Transfer to Live Agent` (see the Notes below);
+it's mapped to `LIVE_NUMBER`, the only live number this program has.
+
+After hours: same, with these outcomes. On a date in `settings.HOLIDAYS` the greeting says
+the offices are closed in observance of that holiday (the legacy playbook had no holiday
+branch).
+
+| Outcome | Result | Destination |
+|---|---|---|
+| Leave a voicemail (also when they ask for a person) | `End - Route to TTU Online (voicemail)` | `LIVE_NUMBER` (`+18067420526`) |
+| Enroll in the program | runs the enrollment lead-capture funnel (task `enroll`, below), pushes the lead to Power Automate, hangs up with a promised callback | none |
+| No more questions | goodbye, hang up | none |
+
+The enrollment funnel is the legacy one traced in the "Enrollment funnel" section below,
+including its "Not Interested" branches (offer to email program details, then hang up). It
+never transfers.
+
+A transfer is announced without naming a team ("connecting you now"). An unrecognized outcome goes to
+`LIVE_NUMBER`, and a destination with no number configured ends the call with a follow-up
+message. An outcome that is missing when the task completes is logged as a warning and goes
+to `LIVE_NUMBER`.
+
+Questions go to `kb-service` when `KB_SERVICE_URL` and `KB_API_KEY` are set and
+`KB_ENABLED` isn't `false`; otherwise they're answered from the FAQ sheet. The answer is
+spoken when there is one. When there's none, or the service can't be reached in time, the
+agent says: "I'm sorry, I don't have an answer for that. I can transfer you to our team, or
+you can ask me something else." After hours it offers a voicemail instead of the transfer.
+Question text is never logged: the agent doesn't log it, and `privacy.py` redacts the line
+the Guava SDK writes.
+
+## Legacy playbooks (replaced)
+
+What the legacy system specified before this agent, kept for reference. Its virtual
+assistant outcomes (Ava, the ElevenLabs numbers) are no longer used: the agent answers
+questions in the call, and every transfer goes to a person.
+
 Day and after-hours logic live in **one** playbook here, unlike Online/Grad/K12's
 separate-playbook pattern. `input_variables: [working_hours]` only — there is no
 `holiday_status`/`holiday_name` variable in this playbook (unlike Online/Grad/K12's
-AH playbooks), so the legacy flow has no holiday-specific branch. The new agent adds one
-to match the other programs: on a date in `settings.HOLIDAYS` the after-hours greeting
-says the offices are closed in observance of that holiday, then offers the same three
-after-hours choices.
+AH playbooks), so the legacy flow has no holiday-specific branch.
 
 Flow entry: `start_page_id: d7ac69462bc3cfbd` ("Placeholder", unconditional) →
 `3dc805316343afe4` ("Time_of_day", a formula page using the "Time of Day
@@ -17,7 +65,7 @@ otherwise (`no_matching_condition_page_id`) →
 Both branches live in this same file — unlike Online/Grad/K12, there's no separate
 bot-to-bot hand-off here.
 
-## Open Hours ("OpenHours" page, `81ef51cb1eee7e1e`)
+### Open Hours ("OpenHours" page, `81ef51cb1eee7e1e`)
 
 Greeting: *"Thank you for calling Tea Tea You Online. My name is Grace... I can
 transfer you to our virtual assistant, Ava, who can help answer questions right
@@ -35,7 +83,7 @@ these 3 options — there is no "I would like to enroll" link here at all; the
 enrollment funnel (below) is reachable only from the `AfterHours` page in this
 playbook.
 
-## After Hours ("AfterHours" page, `20737df74277`)
+### After Hours ("AfterHours" page, `20737df74277`)
 
 Greeting: *"Thank you for calling Tea Tea You Online... Our offices are currently
 closed. Live agents will be available during business hours... If you have any
@@ -56,7 +104,7 @@ funnel, or the voicemail number — no live-agent/queue destination is reachable
 after hours (consistent with `OpenHours` being the only place "Talk to a live
 agent"/"Transfer to support center" appear).
 
-### Enrollment funnel (from "Enroll", `0d93e521478719ac`)
+#### Enrollment funnel (from "Enroll", `0d93e521478719ac`)
 
 1. **Enroll** (`0d93e521478719ac`) — script "I would be happy to help you with
    that." `link_question`: "How did you hear about the program?" (`marketing_source`).
@@ -75,7 +123,7 @@ agent"/"Transfer to support center" appear).
    - `no_matching_condition_page_id` → `10f2f3e1dbd575fb` (same as "No" — any other
      value also lands on Not Interested)
 
-#### Branch: interested (Yes)
+##### Branch: interested (Yes)
 
 4. **Enrollment** (`7cee59522461ad0a`) — collects `10K_enrollment_first_name`,
    `10K_enrollment_last_name`, `10K_enrollment_phone_number`, `10K_enrollment_email`,
@@ -138,7 +186,7 @@ agent"/"Transfer to support center" appear).
    ("Disconnect", `is_exit_page: true`, outcome `hang_up`) — *"Well, thanks again for
    calling Texas Tech Online! Have a great day!"*
 
-#### Branch: not interested (No, or `Interest_formula`'s fallback)
+##### Branch: not interested (No, or `Interest_formula`'s fallback)
 
 10. **Not Interested** (`10f2f3e1dbd575fb`) — form field `not_interested_answer`
     (yes/no), question *"If it's okay with you, I would like to send you an email
@@ -165,7 +213,7 @@ agent"/"Transfer to support center" appear).
 Every branch of "Not Interested" ends in `hang_up` — no live transfer, no ElevenLabs,
 no voicemail-number transfer.
 
-## Notes
+### Notes
 
 - **`End - Transfer to Live Agent` has no corresponding outlet/address anywhere in
   the export data.** The outlet nodes are only `End - Route to TTU Online`
