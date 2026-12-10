@@ -14,11 +14,6 @@ GRAD_NUMBER = os.environ.get("GRAD_NUMBER", "+18067426441")
 K12_NUMBER = os.environ.get("K12_NUMBER", "+18067427101")
 TENK_NUMBER = os.environ.get("TENK_NUMBER", "+18067420526")
 
-ONLINE_ELEVENLABS_NUMBER = os.environ.get("ONLINE_ELEVENLABS_NUMBER", "+18882817949")
-K12_ELEVENLABS_NUMBER = os.environ.get("K12_ELEVENLABS_NUMBER", "+18884178511")
-GRAD_ELEVENLABS_NUMBER = os.environ.get("GRAD_ELEVENLABS_NUMBER", "+18883323870")
-TENK_ELEVENLABS_NUMBER = os.environ.get("TENK_ELEVENLABS_NUMBER", "+18889707775")
-
 # Practice-hours gate. Confirmed with Texas Tech (2026-09-17): the support center staggers
 # staff lunches, so it's continuously open 8am-5pm Central with no midday closure. Days not
 # present in this dict (Sat/Sun here) and dates in HOLIDAYS below are treated as closed.
@@ -63,6 +58,25 @@ HOLIDAYS: dict[str, str] = {
 # Test-only override, NOT the production mechanism — utils.holiday_name() only consults this
 # when set (and only matters when the real clock/FORCE_HOURS says closed).
 FORCE_HOLIDAY_NAME = os.environ.get("FORCE_HOLIDAY_NAME", "")
+
+# Knowledge service (kb-service) that answers callers' questions. When the URL and key are
+# set and KB_ENABLED isn't "false", questions go to it; otherwise they're answered from the
+# FAQ sheet (FAQ_SPREADSHEET_ID below).
+KB_SERVICE_URL = os.environ.get("KB_SERVICE_URL", "")
+KB_API_KEY = os.environ.get("KB_API_KEY", "")
+KB_ENABLED = os.environ.get("KB_ENABLED", "true").lower() != "false"
+KB_TIMEOUT_SECONDS = float(os.environ.get("KB_TIMEOUT_SECONDS", "8"))
+
+# Said when the knowledge service has no answer or can't be reached. After hours nobody can
+# take a transfer, so the second version offers a voicemail instead.
+KB_FALLBACK_MESSAGE = (
+    "I'm sorry, I don't have an answer for that. I can transfer you to the right team, "
+    "or you can ask me something else."
+)
+KB_FALLBACK_MESSAGE_AFTER_HOURS = (
+    "I'm sorry, I don't have an answer for that. You can leave a voicemail for our team, "
+    "or you can ask me something else."
+)
 
 # FAQ content for on_question / DocumentQA, loaded via config_sheet.py.
 # Empty by default — falls back to the committed config_cache.json seed (generated once
