@@ -1,6 +1,7 @@
 """Runs the question set and prints a scorecard; exits 1 when it falls below the thresholds.
 
     uv run --env-file .env python -m kb_service.evals          # answerer built here, with distances
+    uv run --env-file .env python -m kb_service.evals --kb cla # one of several knowledge bases
     uv run python -m kb_service.evals --live                    # the deployed service
     uv run --env-file .env python -m kb_service.evals --repeat 3   # each question 3 times, to see flakiness
 """
@@ -58,6 +59,9 @@ def meets_thresholds(results: list[Result], min_pass_rate: float, max_wrong_answ
 def main(argv: list[str] | None = None) -> int:
     parser = argparse.ArgumentParser(description="Score the knowledge service against a set of questions.")
     parser.add_argument("--live", action="store_true", help="ask the service at KB_SERVICE_URL with KB_API_KEY")
+    parser.add_argument(
+        "--kb", help="the knowledge base to ask, without --live; needed when several are configured"
+    )
     parser.add_argument("--questions", type=Path, default=QUESTIONS)
     parser.add_argument("--category", action="append", help="only run this category (repeatable)")
     parser.add_argument("--repeat", type=_positive_int, default=1, help="run the question set this many times")
@@ -97,7 +101,7 @@ def main(argv: list[str] | None = None) -> int:
         target = HttpTarget(url, key, timeout=args.time_limit + 5)
         results = run(cases, target, pause=_LIVE_PAUSE_SECONDS, repeat=args.repeat, time_limit=args.time_limit)
     else:
-        results = _run_direct(cases, args.repeat, args.time_limit)
+        results = _run_direct(cases, args.kb, args.repeat, args.time_limit)
         if results is None:
             return 2
 
@@ -116,17 +120,18 @@ def _positive_int(text: str) -> int:
     return value
 
 
-def _run_direct(cases: list[Case], repeat: int, time_limit: float) -> list[Result] | None:
+def _run_direct(cases: list[Case], kb: str | None, repeat: int, time_limit: float) -> list[Result] | None:
     from kb_service import wiring
     from kb_service.evals.targets import DirectTarget, RecordingIndex
     from kb_service.settings import ConfigError, Settings
 
     try:
         settings = Settings.from_env()
+        knowledge_base = settings.knowledge_base(kb)
     except ConfigError as error:
         print(f"configuration error: {error}", file=sys.stderr)
         return None
     with wiring.open_pool(settings) as pool:
-        index = RecordingIndex(wiring.build_index(pool, settings))
-        target = DirectTarget(wiring.build_answerer(pool, settings, index=index), index)
+        index = RecordingIndex(wiring.build_index(pool, settings, knowledge_base))
+        target = DirectTarget(wiring.build_answerer(pool, settings, knowledge_base, index=index), index)
         return run(cases, target, repeat=repeat, time_limit=time_limit)

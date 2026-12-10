@@ -4,24 +4,26 @@ from kb_service.auth import ApiKeyVerifier, hash_key
 from kb_service.keys import main
 
 
-def test_the_right_key_is_accepted_and_others_are_not():
-    verifier = ApiKeyVerifier((hash_key("secret-one"),))
+def test_a_key_identifies_its_knowledge_base_and_others_are_refused():
+    verifier = ApiKeyVerifier({"cla": (hash_key("secret-one"),), "grad": (hash_key("secret-two"),)})
 
-    assert verifier.verify("secret-one") is True
-    assert verifier.verify("secret-two") is False
-    assert verifier.verify("") is False
-    assert verifier.verify(None) is False
+    assert verifier.identify("secret-one") == "cla"
+    assert verifier.identify("secret-two") == "grad"
+    assert verifier.identify("secret-three") is None
+    assert verifier.identify("") is None
+    assert verifier.identify(None) is None
 
 
 def test_any_of_several_active_keys_is_accepted_for_rotation():
-    verifier = ApiKeyVerifier((hash_key("old"), hash_key("new")))
+    verifier = ApiKeyVerifier({"cla": (hash_key("old"), hash_key("new"))})
 
-    assert verifier.verify("old") and verifier.verify("new")
-    assert not verifier.verify("older")
+    assert verifier.identify("old") == verifier.identify("new") == "cla"
+    assert verifier.identify("older") is None
 
 
 def test_no_configured_keys_accepts_nothing():
-    assert ApiKeyVerifier(()).verify("anything") is False
+    assert ApiKeyVerifier({}).identify("anything") is None
+    assert ApiKeyVerifier({"cla": ()}).identify("anything") is None
 
 
 def test_the_key_command_writes_the_key_privately_and_prints_only_its_hash(tmp_path, capsys):
@@ -42,3 +44,9 @@ def test_the_key_command_never_overwrites_an_existing_file(tmp_path, capsys):
 
     assert main(["--key-file", str(key_file)]) == 1
     assert key_file.read_text() == "keep me"
+
+
+def test_the_key_command_names_the_setting_for_a_knowledge_base(tmp_path, capsys):
+    assert main(["--key-file", str(tmp_path / "key.txt"), "--kb", "grad"]) == 0
+
+    assert "KB_GRAD_KEY_HASHES entry:" in capsys.readouterr().out

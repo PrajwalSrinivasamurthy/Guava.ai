@@ -3,13 +3,15 @@
     POST /answer   {"question": "..."}  ->  {"found": true, "text": "..."}
     GET  /health
 
-Every /answer request needs `Authorization: Bearer <key>`. Question text is never logged:
-the logs record only whether an answer was found and how long it took.
+Every /answer request needs `Authorization: Bearer <key>`, and the key decides which
+knowledge base answers. Question text is never logged: the logs record only which knowledge
+base answered, whether an answer was found and how long it took.
 """
 
 import logging
 import time
-from typing import Any
+from dataclasses import dataclass
+from typing import Any, Mapping
 
 from fastapi import Depends, FastAPI, Header, HTTPException
 from fastapi.exceptions import RequestValidationError
@@ -28,10 +30,18 @@ class AnswerResponse(BaseModel):
     text: str
 
 
+@dataclass(frozen=True)
+class Tenant:
+    """What serves one knowledge base. Each has its own rate limit, so one agent's traffic
+    (or a leaked key) can't use up another's."""
+
+    answerer: Answerer
+    limiter: RateLimiter
+
+
 def create_app(
-    answerer: Answerer,
+    tenants: Mapping[str, Tenant],
     verifier: ApiKeyVerifier,
-    limiter: RateLimiter,
     *,
     max_question_chars: int = 500,
     lifespan: Any = None,
@@ -42,14 +52,18 @@ def create_app(
     class AnswerRequest(BaseModel):
         question: str = Field(min_length=1, max_length=max_question_chars)
 
-    def require_key(authorization: str | None = Header(default=None)) -> None:
+    def caller(authorization: str | None = Header(default=None)) -> str:
         scheme, _, token = (authorization or "").partition(" ")
-        if scheme.lower() != "bearer" or not verifier.verify(token.strip()):
+        name = verifier.identify(token.strip()) if scheme.lower() == "bearer" else None
+        if name not in tenants:
             raise HTTPException(401, "unauthorized", headers={"WWW-Authenticate": "Bearer"})
+        return name
 
-    def require_capacity() -> None:
+    def caller_with_capacity(name: str = Depends(caller)) -> str:
+        limiter = tenants[name].limiter
         if not limiter.allow():
             raise HTTPException(429, "too many requests", headers={"Retry-After": str(int(limiter.window_seconds))})
+        return name
 
     @app.exception_handler(RequestValidationError)
     def invalid_request(_request: Any, _error: RequestValidationError) -> JSONResponse:
@@ -60,15 +74,15 @@ def create_app(
     def health() -> dict[str, str]:
         return {"status": "ok"}
 
-    @app.post("/answer", response_model=AnswerResponse, dependencies=[Depends(require_key), Depends(require_capacity)])
-    def answer(request: AnswerRequest) -> AnswerResponse:
+    @app.post("/answer", response_model=AnswerResponse)
+    def answer(request: AnswerRequest, name: str = Depends(caller_with_capacity)) -> AnswerResponse:
         started = time.monotonic()
         try:
-            result = answerer.answer(request.question)
+            result = tenants[name].answerer.answer(request.question)
         except Exception as error:
-            logger.error("answering failed: %s", type(error).__name__)
+            logger.error("answering failed kb=%s: %s", name, type(error).__name__)
             raise HTTPException(503, "temporarily unavailable")
-        logger.info("answered found=%s ms=%d", result.found, (time.monotonic() - started) * 1000)
+        logger.info("answered kb=%s found=%s ms=%d", name, result.found, (time.monotonic() - started) * 1000)
         return AnswerResponse(found=result.found, text=result.text)
 
     return app

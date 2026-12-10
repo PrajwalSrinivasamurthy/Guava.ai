@@ -3,7 +3,7 @@ import logging
 import pytest
 from fastapi.testclient import TestClient
 
-from kb_service.app import create_app
+from kb_service.app import Tenant, create_app
 from kb_service.auth import ApiKeyVerifier, hash_key
 from kb_service.domain import Answer
 from kb_service.ratelimit import RateLimiter
@@ -24,11 +24,15 @@ class _Answerer:
         return self.result
 
 
-def _client(answerer=None, limit=100, max_chars=500):
-    app = create_app(
-        answerer or _Answerer(), ApiKeyVerifier((hash_key(_KEY),)), RateLimiter(limit), max_question_chars=max_chars
-    )
-    return TestClient(app)
+def _client(answerer=None, limit=100, max_chars=500, others=None):
+    """A service whose "cla" knowledge base answers _KEY; others maps more names to
+    (key, answerer) pairs."""
+    tenants = {"cla": Tenant(answerer or _Answerer(), RateLimiter(limit))}
+    hashes = {"cla": (hash_key(_KEY),)}
+    for name, (key, other) in (others or {}).items():
+        tenants[name] = Tenant(other, RateLimiter(limit))
+        hashes[name] = (hash_key(key),)
+    return TestClient(create_app(tenants, ApiKeyVerifier(hashes), max_question_chars=max_chars))
 
 
 def test_a_valid_request_returns_the_answer():
@@ -115,3 +119,29 @@ def test_the_question_text_never_reaches_the_logs(caplog, failing):
 
     assert caplog.records
     assert _QUESTION not in caplog.text and "8675309" not in caplog.text
+
+
+def test_each_key_is_answered_from_its_own_knowledge_base():
+    cla, grad = _Answerer(Answer(True, "CLA answer.")), _Answerer(Answer(True, "Grad answer."))
+    client = _client(cla, others={"grad": ("grad-key", grad)})
+
+    response = client.post("/answer", json={"question": "Hi?"}, headers={"Authorization": "Bearer grad-key"})
+
+    assert response.json()["text"] == "Grad answer."
+    assert grad.questions == ["Hi?"] and cla.questions == []
+
+
+def test_each_knowledge_base_has_its_own_rate_limit():
+    client = _client(limit=1, others={"grad": ("grad-key", _Answerer())})
+    grad_auth = {"Authorization": "Bearer grad-key"}
+
+    assert client.post("/answer", json={"question": "Hi?"}, headers=_AUTH).status_code == 200
+    assert client.post("/answer", json={"question": "Hi?"}, headers=_AUTH).status_code == 429
+    assert client.post("/answer", json={"question": "Hi?"}, headers=grad_auth).status_code == 200
+
+
+def test_the_log_names_the_knowledge_base(caplog):
+    with caplog.at_level(logging.INFO):
+        _client().post("/answer", json={"question": "Hi?"}, headers=_AUTH)
+
+    assert "kb=cla" in caplog.text

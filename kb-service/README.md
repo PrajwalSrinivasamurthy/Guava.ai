@@ -56,7 +56,32 @@ uv run --env-file .env python -m kb_service.ingest path/to/documents
 
 Safe to repeat: unchanged documents are skipped and not re-embedded, changed ones are
 replaced, and documents no longer in the folder are removed. An empty folder is refused
-unless `--allow-empty` is passed, so a wrong path can't wipe the index.
+unless `--allow-empty` is passed, so a wrong path can't wipe the index. With several
+knowledge bases configured, name the one to sync with `--kb grad`.
+
+## Several knowledge bases
+
+One service can answer for several agents, each from its own knowledge base. The API key a
+caller presents decides which one answers, so an agent can only read its own. Each knowledge
+base has its own table, organization name (used in the answering prompt) and rate limit.
+
+```bash
+KB_NAMES=cla,grad
+KB_CLA_ORGANIZATION="Career Learning Academy"
+KB_CLA_TABLE=kb_chunks              # optional, default kb_<name>
+KB_CLA_KEY_HASHES=<sha256>,<sha256>
+KB_GRAD_ORGANIZATION="Texas Tech Graduate School"
+KB_GRAD_KEY_HASHES=<sha256>
+```
+
+Quote values that contain spaces, as `uv run --env-file` drops them otherwise.
+
+Without `KB_NAMES` the service has one knowledge base, set by `ORGANIZATION_NAME`,
+`KB_API_KEY_HASHES` and the `kb_chunks` table, as before. To move an existing setup over,
+keep its data and key by naming it with `KB_<NAME>_TABLE=kb_chunks` and its current hashes.
+Make a key for a knowledge base with `python -m kb_service.keys --key-file F --kb grad`,
+which prints the line to add. The service won't start while a knowledge base has no key
+hashes, and it logs a warning at startup for any knowledge base whose table is still empty.
 
 ## Running the service
 
@@ -92,6 +117,10 @@ KB_SERVICE_URL=https://tosmonline0001.ttu.edu/cla-kb KB_API_KEY=... uv run pytho
 # Each question three times, to see which answers pass only some of the time.
 uv run --env-file .env python -m kb_service.evals --repeat 3
 ```
+
+The questions are about CLA, so with several knowledge bases configured, run the first two
+with `--kb cla` (or the CLA key for `--live`). Another knowledge base needs its own question
+file, passed with `--questions`.
 
 To run the first against the server's database, open a tunnel
 (`ssh -N -L 55441:127.0.0.1:55440 <server>`) and point `DATABASE_URL` at port 55441.

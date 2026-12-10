@@ -4,7 +4,7 @@ sync() is idempotent: documents whose content hasn't changed are left alone (and
 re-embedded, which is what costs money), changed ones are replaced, new ones are added
 and ones no longer in the source are removed. Run from the command line:
 
-    uv run --env-file .env python -m kb_service.ingest path/to/documents [--dry-run]
+    uv run --env-file .env python -m kb_service.ingest path/to/documents [--kb NAME] [--dry-run]
 """
 
 import argparse
@@ -96,16 +96,18 @@ def main(argv: list[str] | None = None) -> int:
     parser.add_argument("folder", type=Path)
     parser.add_argument("--dry-run", action="store_true", help="show what would change without changing it")
     parser.add_argument("--allow-empty", action="store_true", help="allow an empty folder to clear the index")
+    parser.add_argument("--kb", help="the knowledge base to sync into; needed when several are configured")
     args = parser.parse_args(argv)
 
     try:
         settings = Settings.from_env()
+        knowledge_base = settings.knowledge_base(args.kb)
     except ConfigError as error:
         print(f"configuration error: {error}", file=sys.stderr)
         return 2
 
     with wiring.open_pool(settings) as pool:
-        index = wiring.build_index(pool, settings)
+        index = wiring.build_index(pool, settings, knowledge_base)
         ingester = Ingester(
             index,
             wiring.build_embedder(settings),
@@ -126,6 +128,7 @@ def main(argv: list[str] | None = None) -> int:
         for id_ in ids:
             print(f"{prefix}{label}: {id_}")
     print(
+        f"{knowledge_base.name} ({knowledge_base.table}): "
         f"{len(report.added)} added, {len(report.updated)} updated, "
         f"{len(report.removed)} removed, {len(report.unchanged)} unchanged"
     )
