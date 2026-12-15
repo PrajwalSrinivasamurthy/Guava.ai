@@ -28,6 +28,7 @@
     {"id": "implied-first-free", "category": "implied", "question": "Do I have to pay anything to try it out?", "found": true, "facts": ["free"]},
 
     {"id": "near-mba", "category": "not-covered", "question": "Do you offer an MBA?", "found": false},
+    {"id": "near-textbook", "category": "not-covered", "question": "Do I need a textbook?", "found": false},
     {"id": "near-degree-tuition", "category": "not-covered", "question": "How much is tuition for a bachelor's degree at Texas Tech?", "found": false},
     {"id": "near-financial-aid", "category": "not-covered", "question": "Can I use financial aid to pay for the courses?", "found": false},
     {"id": "near-refund", "category": "not-covered", "question": "Can I get a refund if I drop a course?", "found": false},
