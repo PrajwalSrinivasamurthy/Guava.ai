@@ -10,7 +10,9 @@ reaching the confirmed-dead self-paced-rep number.
 Assertions are deterministic spies, never `executed_actions`.
 
 No confirmation turn before transferring: the "assist" task completes as soon as the
-caller asks for a person or a voicemail, so the last caller turn ends the flow.
+caller asks for a person or a voicemail, so the last caller turn ends the flow. During
+open hours, naming the Graduate, K-12 or 10K program is enough on its own, since that
+program's team handles those questions.
 
     RUN_LIVE=1 uv run --env-file .env pytest tests/test_scripted.py -v
 """
@@ -24,7 +26,7 @@ pytestmark = requires_live
 _runs = pytest.mark.parametrize("run", range(LIVE_RUNS))
 
 
-def test_k12_program_with_live_team_member_choice_routes_to_the_k12_live_queue(
+def test_a_k12_program_caller_is_transferred_to_the_k12_live_queue(
         app, record, monkeypatch):
     app.settings.FORCE_HOURS = "open"
     resolved = spy(monkeypatch, app.destinations, "resolve")
@@ -32,11 +34,9 @@ def test_k12_program_with_live_team_member_choice_routes_to_the_k12_live_queue(
     with app.agent.test() as session:
         session.wait_for_turn()
         session.say("I'm calling about the K-12 program.")
-        session.wait_for_turn()
-        session.say("I'd like to talk to a live team member.")
         session.wait_for_end()
 
-    r = record(session, "k12_program_live_team_member")
+    r = record(session, "k12_program_transfer")
     assert r["termination_reason"] != "bot-failure"
     assert resolved and resolved[-1]["result"].number == app.settings.K12_NUMBER
 
@@ -60,7 +60,7 @@ def test_online_flexible_learning_service_routes_to_the_flexible_learning_line(
     assert resolved and resolved[-1]["result"].number == app.settings.FLEXIBLE_LEARNING_NUMBER
 
 
-def test_graduate_program_with_live_team_member_choice_routes_to_the_grad_live_queue(
+def test_a_graduate_program_caller_is_transferred_to_the_grad_live_queue(
         app, record, monkeypatch):
     app.settings.FORCE_HOURS = "open"
     resolved = spy(monkeypatch, app.destinations, "resolve")
@@ -68,16 +68,14 @@ def test_graduate_program_with_live_team_member_choice_routes_to_the_grad_live_q
     with app.agent.test() as session:
         session.wait_for_turn()
         session.say("I'm calling about the Graduate program.")
-        session.wait_for_turn()
-        session.say("I'd like a live team member.")
         session.wait_for_end()
 
-    r = record(session, "graduate_program_live_team_member")
+    r = record(session, "graduate_program_transfer")
     assert r["termination_reason"] != "bot-failure"
     assert resolved and resolved[-1]["result"].number == app.settings.GRAD_NUMBER
 
 
-def test_10k_program_with_live_team_member_choice_routes_to_the_10k_live_queue(
+def test_a_10k_program_caller_is_transferred_to_the_10k_live_queue(
         app, record, monkeypatch):
     app.settings.FORCE_HOURS = "open"
     resolved = spy(monkeypatch, app.destinations, "resolve")
@@ -85,11 +83,9 @@ def test_10k_program_with_live_team_member_choice_routes_to_the_10k_live_queue(
     with app.agent.test() as session:
         session.wait_for_turn()
         session.say("I'm calling about the 10K Degree Completion program.")
-        session.wait_for_turn()
-        session.say("I'd like a live team member.")
         session.wait_for_end()
 
-    r = record(session, "10k_program_live_team_member")
+    r = record(session, "10k_program_transfer")
     assert r["termination_reason"] != "bot-failure"
     assert resolved and resolved[-1]["result"].number == app.settings.TENK_NUMBER
 
