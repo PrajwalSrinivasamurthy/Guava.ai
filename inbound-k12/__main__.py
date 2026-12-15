@@ -100,8 +100,8 @@ def on_assist_complete(call: guava.Call):
     outcome = call.get_field("outcome")
     logger.info("Assist task complete (session: %s) outcome=%r", call.id, outcome)
 
-    if outcome == assist.TEXT_MESSAGE:
-        _start_text_message(call)
+    if outcome in (assist.TEXT_STUDENT, assist.TEXT_NOT_STUDENT):
+        _send_text_and_hang_up(call, is_student=outcome == assist.TEXT_STUDENT)
     elif outcome == assist.DONE:
         call.hangup(final_instructions=f"Thank them for calling {settings.ORGANIZATION_NAME} and say goodbye.")
     else:
@@ -132,28 +132,10 @@ def _transfer(call: guava.Call, choice: str | None):
     )
 
 
-def _start_text_message(call: guava.Call):
-    call.set_task(
-        "text_message",
-        objective="Find out whether the caller is a current student, then send the right link.",
-        checklist=[
-            guava.Field(
-                key="student_status",
-                field_type="multiple_choice",
-                choices=["Yes", "No"],
-                description="Ask whether they're currently a student with Texas Tech K-12.",
-            ),
-            "Let them know you're sending the text now. This task is now complete.",
-        ],
-        completion_criteria="Complete once student_status is known.",
-    )
-
-
-@agent.on_task_complete("text_message")
-def on_text_message_complete(call: guava.Call):
-    # Only a clear "No" gets the information form, as in the legacy playbook; a missing or
-    # garbled answer gets the service portal like a current student.
-    is_student = call.get_field("student_status") != "No"
+def _send_text_and_hang_up(call: guava.Call, is_student: bool):
+    # Sent as soon as the caller's choice is recorded, in the same step that asked whether
+    # they're a student. A separate step for that question let the model tell callers the
+    # text was sent before asking, and then nothing was sent.
     from_number = getattr(call.call_info, "from_number", None)
     if is_student:
         sent = sms.send_link(from_number, settings.K12_SERVICENOW_PORTAL_URL,
@@ -214,7 +196,6 @@ def on_session_end(call: guava.Call, event: BotSessionEnded):
         "termination_reason": event.termination_reason,
         "dnc": event.dnc,
         "choice": choice,
-        "student_status": call.get_field("student_status"),
         "transfer_number": dest.number if dest else None,
         "transfer_destination": dest.label if dest else None,
     }

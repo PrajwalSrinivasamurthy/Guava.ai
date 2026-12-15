@@ -8,7 +8,10 @@ import settings
 
 TRANSFER = "Transfer to a person"
 VOICEMAIL = "Leave a voicemail"
-TEXT_MESSAGE = "Receive a text message"
+# A text goes out as soon as one of these is recorded, so the agent asks whether the caller
+# is a current student first: students get the service portal, others the information form.
+TEXT_STUDENT = "Text the service portal link"
+TEXT_NOT_STUDENT = "Text the information form link"
 DONE = "No more questions"
 
 
@@ -50,8 +53,12 @@ def outcome_field(open_now: bool, offer_text: bool) -> guava.Field:
     choices = [VOICEMAIL, DONE]
     wants = f"Record '{VOICEMAIL}' only if they want to leave a message or speak with a person"
     if offer_text:
-        choices.insert(1, TEXT_MESSAGE)
-        wants += f", and '{TEXT_MESSAGE}' only if they ask for a link by text"
+        choices[1:1] = [TEXT_STUDENT, TEXT_NOT_STUDENT]
+        wants += (
+            ". If they ask for a link by text, first ask whether they're currently a student "
+            f"with {settings.ORGANIZATION_NAME}, then record '{TEXT_STUDENT}' if they are or "
+            f"'{TEXT_NOT_STUDENT}' if they aren't"
+        )
     return guava.Field(
         key="outcome",
         field_type="multiple_choice",

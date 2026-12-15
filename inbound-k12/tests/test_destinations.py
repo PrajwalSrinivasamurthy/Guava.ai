@@ -132,52 +132,23 @@ def _set_task_commands(call, task_id=None):
     return cmds
 
 
-def test_text_message_choice_never_transfers_and_starts_second_task(app, call):
-    call.set_field("outcome", "Receive a text message")
+@pytest.mark.parametrize("outcome, url_setting", [
+    ("Text the service portal link", "K12_SERVICENOW_PORTAL_URL"),
+    ("Text the information form link", "K12_RFI_FORM_URL"),
+])
+def test_a_text_choice_sends_its_link_and_hangs_up_without_transferring(
+        app, call, monkeypatch, outcome, url_setting):
+    """Current students get the service portal and everyone else the information form, as
+    in the legacy playbook. The text goes out as soon as the choice is recorded."""
+    sent_calls = []
+    monkeypatch.setattr(app.sms, "send_link", lambda *a, **k: sent_calls.append(a) or True)
+    call.set_field("outcome", outcome)
 
     app.on_assist_complete(call)
 
     assert not any(type(c).__name__ == "TransferCommand" for c in call._command_queue)
-    assert len(_set_task_commands(call, task_id="text_message")) == 1
-
-
-def test_text_message_complete_sends_servicenow_link_for_current_students(app, call, monkeypatch):
-    sent_calls = []
-    monkeypatch.setattr(app.sms, "send_link", lambda *a, **k: sent_calls.append(a) or True)
-    call.set_field("student_status", "Yes")
-
-    app.on_text_message_complete(call)
-
-    assert not any(type(c).__name__ == "TransferCommand" for c in call._command_queue)
-    assert len(sent_calls) == 1
-    assert sent_calls[0][1] == app.settings.K12_SERVICENOW_PORTAL_URL
-
-
-def test_text_message_complete_sends_rfi_link_for_non_students(app, call, monkeypatch):
-    sent_calls = []
-    monkeypatch.setattr(app.sms, "send_link", lambda *a, **k: sent_calls.append(a) or True)
-    call.set_field("student_status", "No")
-
-    app.on_text_message_complete(call)
-
-    assert not any(type(c).__name__ == "TransferCommand" for c in call._command_queue)
-    assert len(sent_calls) == 1
-    assert sent_calls[0][1] == app.settings.K12_RFI_FORM_URL
-
-
-@pytest.mark.parametrize("student_status", [None, "something garbled"])
-def test_text_message_complete_sends_servicenow_link_unless_clearly_not_a_student(
-        app, call, monkeypatch, student_status):
-    """The legacy playbook only sent the information form on a clear "no"; anything else
-    reached the service portal."""
-    sent_calls = []
-    monkeypatch.setattr(app.sms, "send_link", lambda *a, **k: sent_calls.append(a) or True)
-    if student_status is not None:
-        call.set_field("student_status", student_status)
-
-    app.on_text_message_complete(call)
-
-    assert [c[1] for c in sent_calls] == [app.settings.K12_SERVICENOW_PORTAL_URL]
+    assert [c.task_id for c in _set_task_commands(call)] == ["assist"]
+    assert [c[1] for c in sent_calls] == [getattr(app.settings, url_setting)]
 
 
 def test_unrecognized_outcome_falls_back_to_live_queue(app, call):

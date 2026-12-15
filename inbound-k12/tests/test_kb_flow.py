@@ -76,7 +76,7 @@ def test_open_hours_offers_a_person_or_no_more_questions(app, kb):
 
 
 def test_after_hours_offers_voicemail_text_and_no_more_questions(app, kb):
-    assert _outcome_field(_start(app, "after")).choices == [assist.VOICEMAIL, assist.TEXT_MESSAGE, assist.DONE]
+    assert _outcome_field(_start(app, "after")).choices == [assist.VOICEMAIL, assist.TEXT_STUDENT, assist.TEXT_NOT_STUDENT, assist.DONE]
 
 
 def test_the_text_option_is_dropped_when_no_link_is_configured(app, kb, monkeypatch):
@@ -152,13 +152,16 @@ def test_no_more_questions_says_goodbye_without_transferring(app, kb):
     assert _commands(call, "SendInstructionCommand")
 
 
-def test_the_text_choice_asks_whether_they_are_a_student_and_never_transfers(app, kb):
+def test_a_text_choice_sends_the_text_and_never_transfers(app, kb, monkeypatch):
+    sent = []
+    monkeypatch.setattr(app.sms, "send_link", lambda *a, **k: sent.append(a) or True)
     call = MockCall()
-    call.set_field("outcome", assist.TEXT_MESSAGE)
+    call.set_field("outcome", assist.TEXT_NOT_STUDENT)
 
     app.on_assist_complete(call)
 
-    assert _task(call).task_id == "text_message"
+    assert [a[1] for a in sent] == [app.settings.K12_RFI_FORM_URL]
+    assert _commands(call, "SetTaskCommand") == []
     assert _commands(call, "TransferCommand") == []
 
 

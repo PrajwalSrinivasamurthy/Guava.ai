@@ -3,9 +3,8 @@ Tier 2 — `agent.test()`: real Dialog Engine, scripted caller turns.
 
 K12's routing is a plain dict lookup (destinations.py) — already proven offline in
 test_destinations.py. What's left for the engine to prove: does a real spoken request
-actually classify into the right outcome, and does the two-step text-message
-sub-task (student_status → the right link) actually complete over the wire without ever
-transferring.
+actually classify into the right outcome, and does a request for a text, after the
+student question, send the right link over the wire without ever transferring.
 
 Assertions are deterministic spies, never `executed_actions`. The SMS chokepoint is
 patched directly on `app.sms.send_link` — the autouse `_no_real_sms` fixture only
@@ -13,8 +12,8 @@ guards `guava.Client`, which this patch bypasses entirely.
 
 The "assist" task completes as soon as the caller asks for a person, a voicemail or a
 text, so a single scripted turn is enough for the transfer tests. The two text-message
-tests below go on through the `text_message` sub-task, whose second turn
-(student_status) is a real field, not a confirmation.
+tests take a second turn: the agent asks whether the caller is a current student before
+recording which link to send.
 
 "Never transfers" is asserted by spying `guava.Call.transfer` directly, NOT
 `agent_testing.transfers_of` on a captured live Call. `_command_queue` is a real
