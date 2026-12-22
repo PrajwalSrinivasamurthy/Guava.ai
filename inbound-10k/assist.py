@@ -12,7 +12,7 @@ ENROLL = "Enroll in the program"
 DONE = "No more questions"
 
 
-def greeting(open_now: bool, holiday: str | None) -> str:
+def greeting(open_now: bool, holiday: str | None, reopens: str | None = None) -> str:
     text = (
         f"Thank you for calling {settings.ORGANIZATION_NAME}! My name is "
         f"{settings.AGENT_NAME}, your virtual assistant. Please note that this "
@@ -21,6 +21,8 @@ def greeting(open_now: bool, holiday: str | None) -> str:
     if open_now:
         return text + " I can answer your questions, or connect you with our team. How can I help you today?"
 
+    if reopens:
+        return f"{text} {holiday_break_notice(reopens)}"
     if holiday:
         text += f" Our offices are currently closed in observance of {holiday}."
     else:
@@ -28,6 +30,15 @@ def greeting(open_now: bool, holiday: str | None) -> str:
     return (
         text + " I can answer your questions, help you enroll in the program, or take a voicemail "
         "for the team. How can I help you today?"
+    )
+
+
+def holiday_break_notice(reopens: str) -> str:
+    return (
+        "Our offices are currently closed for the holiday break, and we'll be back to normal "
+        f"business hours on {reopens}. In the meantime, I'm here to help. Feel free to stay on "
+        "the line and ask me any general questions. Or, if you'd prefer to leave a message for "
+        "our team, just let me know and I'll be happy to transfer you to leave a voicemail."
     )
 
 

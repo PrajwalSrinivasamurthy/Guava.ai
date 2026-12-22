@@ -27,7 +27,7 @@ import destinations
 import kb_client
 import privacy
 import sms
-from utils import holiday_name, is_open
+from utils import holiday_name, is_open, reopening_day
 
 logger = logging.getLogger("texas_tech.inbound_cla")
 privacy.install()
@@ -84,7 +84,10 @@ def _start_assist_task(call: guava.Call):
             "a person, hand off; if they have no more questions, wrap up."
         ),
         checklist=[
-            guava.Say(assist.greeting(open_now, None if open_now else holiday_name(), offer_text), key="greeting"),
+            guava.Say(
+                assist.greeting(open_now, None if open_now else holiday_name(), offer_text, reopening_day()),
+                key="greeting",
+            ),
             assist.outcome_field(open_now, offer_text),
             "Keep answering questions. This task is complete only once the caller asks for a person "
             "or says they're finished; don't ask whether they have more questions after each answer.",

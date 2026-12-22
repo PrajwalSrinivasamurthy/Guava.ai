@@ -86,7 +86,12 @@ def _start_assist_task(call: guava.Call):
             "a person, hand off; if they have no more questions, wrap up."
         ),
         checklist=[
-            guava.Say(assist.greeting(open_now, None if open_now else utils.holiday_name(), offer_text), key="greeting"),
+            guava.Say(
+                assist.greeting(
+                    open_now, None if open_now else utils.holiday_name(), offer_text, utils.reopening_day()
+                ),
+                key="greeting",
+            ),
             assist.outcome_field(open_now, offer_text),
             "Keep answering questions. This task is complete only once the caller asks for a person "
             "or says they're finished; don't ask whether they have more questions after each answer.",

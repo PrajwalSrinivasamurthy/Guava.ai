@@ -32,12 +32,23 @@ def program_questions() -> list:
     ]
 
 
-def closed_notice(holiday: str | None) -> str:
+def closed_notice(holiday: str | None, reopens: str | None = None) -> str:
+    if reopens:
+        return holiday_break_notice(reopens)
     if holiday:
         text = f"Our offices are currently closed in observance of {holiday}."
     else:
         text = "Our offices are currently closed. Representatives will be available during business hours."
     return text + " I can answer your questions, or take you to our support center to leave a voicemail."
+
+
+def holiday_break_notice(reopens: str) -> str:
+    return (
+        "Our offices are currently closed for the holiday break, and we'll be back to normal "
+        f"business hours on {reopens}. In the meantime, I'm here to help. Feel free to stay on "
+        "the line and ask me any general questions. Or, if you'd prefer to leave a message for "
+        "our team, just let me know and I'll be happy to transfer you to leave a voicemail."
+    )
 
 
 def outcome_field(open_now: bool) -> guava.Field:
