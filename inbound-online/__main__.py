@@ -28,7 +28,7 @@ import assist
 import destinations
 import kb_client
 import privacy
-from utils import holiday_name, is_open
+from utils import holiday_name, is_open, reopening_day
 
 logger = logging.getLogger("texas_tech.inbound_online")
 privacy.install()
@@ -87,7 +87,8 @@ def on_call_start(call: guava.Call):
 def _start_assist_task(call: guava.Call, greeting: guava.Say):
     open_now = is_open()
     if not open_now:
-        greeting = guava.Say(f"{greeting.statement} {assist.closed_notice(holiday_name())}", key=greeting.key)
+        notice = assist.closed_notice(holiday_name(), reopening_day())
+        greeting = guava.Say(f"{greeting.statement} {notice}", key=greeting.key)
 
     call.set_task(
         "assist",

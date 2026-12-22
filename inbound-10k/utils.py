@@ -18,7 +18,7 @@ def is_open(now: Optional[datetime] = None) -> bool:
     if settings.FORCE_HOURS in ("after", "closed"):
         return False
     now = now or datetime.now(_TZ)
-    if now.date().isoformat() in settings.HOLIDAYS:
+    if now.date().isoformat() in settings.HOLIDAYS or reopening_day(now):
         return False
     windows = settings.PRACTICE_HOURS.get(now.weekday())
     if not windows:
@@ -34,3 +34,12 @@ def holiday_name(now: Optional[datetime] = None) -> Optional[str]:
         return settings.FORCE_HOLIDAY_NAME
     now = now or datetime.now(_TZ)
     return settings.HOLIDAYS.get(now.date().isoformat())
+
+
+def reopening_day(now: Optional[datetime] = None) -> Optional[str]:
+    """During settings.HOLIDAY_BREAK, the day the offices reopen, as spoken; else None."""
+    if not settings.HOLIDAY_BREAK:
+        return None
+    first, last, reopens = settings.HOLIDAY_BREAK
+    today = (now or datetime.now(_TZ)).date().isoformat()
+    return reopens if first <= today <= last else None

@@ -55,6 +55,10 @@ HOLIDAYS: dict[str, str] = {
     "2027-05-31": "Memorial Day",
 }
 
+# A closure longer than a holiday: (first day, last day, the day we reopen as spoken). Every
+# day in it is closed, and callers hear the holiday-break notice instead of a holiday's name.
+HOLIDAY_BREAK: tuple[str, str, str] | None = ("2026-12-23", "2027-01-03", "January 4th")
+
 # Test-only override, NOT the production mechanism — utils.holiday_name() only consults this
 # when set (and only matters when the real clock/FORCE_HOURS says closed).
 FORCE_HOLIDAY_NAME = os.environ.get("FORCE_HOLIDAY_NAME", "")

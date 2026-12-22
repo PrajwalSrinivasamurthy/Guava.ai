@@ -65,6 +65,12 @@ def _hours_open(app):
 
 
 @pytest.fixture(autouse=True)
+def _no_holiday_break(app, monkeypatch):
+    """Keeps greetings independent of today's date; tests that want the break set it."""
+    monkeypatch.setattr(app.settings, "HOLIDAY_BREAK", None)
+
+
+@pytest.fixture(autouse=True)
 def _no_real_document_qa(app, monkeypatch):
     class _FakeDocumentQA:
         def ask(self, question: str) -> str:
